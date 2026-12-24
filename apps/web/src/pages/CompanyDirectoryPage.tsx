@@ -12,6 +12,7 @@ import {
   Loader2
 } from 'lucide-react';
 import { fetchWithAuth } from '../lib/api';
+import { queryClient } from '../lib/queryClient';
 import { 
   CompanySummary, 
   BulkCompanyResearchResponse, 
@@ -33,11 +34,24 @@ export const CompanyDirectoryPage: React.FC<CompanyDirectoryPageProps> = ({
   onSelectCompany,
   onNavigateToOpportunities,
 }) => {
+  const getInitialSearchQuery = (): string => {
+    try {
+      const hash = window.location.hash;
+      if (hash.includes('?')) {
+        const queryParams = new URLSearchParams(hash.split('?')[1]);
+        return queryParams.get('q') || '';
+      }
+    } catch {
+      // Fallback
+    }
+    return '';
+  };
+
   const [companies, setCompanies] = useState<CompanySummary[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
-  const [searchQuery, setSearchQuery] = useState<string>('');
-  const [debouncedQuery, setDebouncedQuery] = useState<string>('');
+  const [searchQuery, setSearchQuery] = useState<string>(getInitialSearchQuery);
+  const [debouncedQuery, setDebouncedQuery] = useState<string>(getInitialSearchQuery);
 
   // Bulk Research Multi-Select State
   const [selectedCompanyKeys, setSelectedCompanyKeys] = useState<string[]>([]);
@@ -59,10 +73,21 @@ export const CompanyDirectoryPage: React.FC<CompanyDirectoryPageProps> = ({
   const [activeJob, setActiveJob] = useState<BulkResearchJobDocument | null>(null);
   const pollIntervalRef = useRef<NodeJS.Timeout | null>(null);
 
-  // Debounce search query by 200ms
+  // Debounce search query by 200ms and sync with URL hash
   useEffect(() => {
     const timer = setTimeout(() => {
       setDebouncedQuery(searchQuery);
+      try {
+        const currentHash = window.location.hash || '';
+        const baseHash = currentHash.split('?')[0] || '#/companies';
+        if (searchQuery.trim()) {
+          window.history.replaceState(null, '', `${baseHash}?q=${encodeURIComponent(searchQuery.trim())}`);
+        } else if (currentHash.includes('?')) {
+          window.history.replaceState(null, '', baseHash);
+        }
+      } catch {
+        // Safe fallback in non-browser environments
+      }
     }, 200);
     return () => clearTimeout(timer);
   }, [searchQuery]);
@@ -71,11 +96,17 @@ export const CompanyDirectoryPage: React.FC<CompanyDirectoryPageProps> = ({
     try {
       setLoading(true);
       setError(null);
-      const res = await fetchWithAuth('/api/v1/companies');
-      if (!res.ok) {
-        throw new Error(`Failed to load company directory (${res.status})`);
-      }
-      const data: CompanySummary[] = await res.json();
+      const data = await queryClient.fetchQuery({
+        queryKey: ['companies'],
+        queryFn: async () => {
+          const res = await fetchWithAuth('/api/v1/companies');
+          if (!res.ok) {
+            throw new Error(`Failed to load company directory (${res.status})`);
+          }
+          return (await res.json()) as CompanySummary[];
+        },
+        staleTime: 10 * 60 * 1000,
+      });
       setCompanies(data);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Error fetching companies.');

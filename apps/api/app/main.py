@@ -1,18 +1,40 @@
 from contextlib import asynccontextmanager
+import asyncio
 import logging
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.v1.router import api_router
 from app.core.config import settings
+from app.services.action_recovery_service import action_recovery_service
 from app.services.playwright_autofill_engine import playwright_autofill_engine
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # 1. Existing Playwright Autofill Zombie Cleanup
     zombies_cleaned = playwright_autofill_engine.cleanup_zombies_on_startup()
     if zombies_cleaned > 0:
         logging.getLogger("jobFinder.main").info(f"Purged {zombies_cleaned} orphaned autofill sessions/processes.")
+
+    # 2. Phase 3 Action Vault Startup Crash Recovery Scanner
+    try:
+        healed = await action_recovery_service.run_startup_recovery()
+        if healed > 0:
+            logging.getLogger("jobFinder.main").info(f"Startup crash recovery healed {healed} orphaned action leases.")
+    except Exception as e:
+        logging.getLogger("jobFinder.main").error(f"Error during Action Vault startup recovery: {e}")
+
+    # 3. Phase 3 Periodic Background Recovery Sweeper (60s interval)
+    sweeper_task = asyncio.create_task(action_recovery_service.start_periodic_sweeper())
+
     yield
+
+    # 4. Clean Shutdown: Stop periodic background sweeper task
+    sweeper_task.cancel()
+    try:
+        await sweeper_task
+    except asyncio.CancelledError:
+        pass
 
 app = FastAPI(
     title=settings.PROJECT_NAME,

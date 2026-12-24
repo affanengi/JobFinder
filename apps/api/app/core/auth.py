@@ -2,6 +2,7 @@
 
 import logging
 
+import anyio
 from fastapi import Header, HTTPException, status
 from firebase_admin import auth as firebase_auth
 
@@ -31,12 +32,13 @@ async def get_authenticated_user_id(
         )
 
     try:
-        decoded_token = firebase_auth.verify_id_token(token)
+        decoded_token = await anyio.to_thread.run_sync(firebase_auth.verify_id_token, token)
         uid = decoded_token.get("uid")
         if not uid:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Invalid token payload: missing user ID.",
+                headers={"WWW-Authenticate": "Bearer", "X-Error-Code": "INVALID_CREDENTIALS"},
             )
         if x_user_id and x_user_id != uid:
             raise HTTPException(
@@ -48,10 +50,16 @@ async def get_authenticated_user_id(
         raise
     except Exception as e:
         logger.warning(f"Firebase token verification failed: {e}")
+        err_str = str(e).lower()
+        is_expired = "expired" in err_str or "expiredidtokenerror" in type(e).__name__.lower()
+        error_code = "TOKEN_EXPIRED" if is_expired else "INVALID_CREDENTIALS"
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or expired authentication token.",
-            headers={"WWW-Authenticate": "Bearer"},
+            headers={
+                "WWW-Authenticate": f'Bearer error="invalid_token", error_description="{error_code}"',
+                "X-Error-Code": error_code,
+            },
         ) from e
 
 

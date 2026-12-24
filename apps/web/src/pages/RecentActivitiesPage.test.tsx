@@ -356,4 +356,38 @@ describe('RecentActivitiesPage', () => {
     // Verify Refresh button is not rendered for guests
     expect(screen.queryByRole('button', { name: /Refresh/i })).not.toBeInTheDocument();
   });
+
+  it('toggles JobFinder AI scope tab and filters telemetry to assistant_chat', async () => {
+    renderPage();
+
+    await waitFor(() => {
+      expect(screen.getByText('resume_tailoring')).toBeInTheDocument();
+    });
+
+    const jobfinderAiTab = screen.getByRole('button', { name: /JobFinder AI/i });
+    expect(jobfinderAiTab).toBeInTheDocument();
+
+    fireEvent.click(jobfinderAiTab);
+
+    await waitFor(() => {
+      expect(fetchWithAuth).toHaveBeenCalledWith(
+        expect.stringMatching(/\/api\/v1\/ai\/telemetry\?task=assistant_chat/),
+        expect.anything()
+      );
+      expect(fetchWithAuth).toHaveBeenCalledWith(
+        expect.stringMatching(/\/api\/v1\/ai\/telemetry\/history\?.*task=assistant_chat/),
+        expect.anything()
+      );
+    });
+
+    const allActivitiesTab = screen.getByRole('button', { name: /All Activities/i });
+    fireEvent.click(allActivitiesTab);
+
+    await waitFor(() => {
+      expect(fetchWithAuth).toHaveBeenCalledWith(
+        '/api/v1/ai/telemetry',
+        expect.anything()
+      );
+    });
+  });
 });

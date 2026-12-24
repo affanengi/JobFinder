@@ -169,7 +169,88 @@ const PROVIDERS_INFO: Array<{
   },
 ]
 
-interface TaskRoutingMapEditorProps {
+export interface AssistantPriorityTier {
+  key: string
+  name: string
+  rank: number
+  label: string
+  badge: string
+  color: string
+  activeColor: string
+  trackColor: string
+  markerId: string
+  markerActiveId: string
+  glowFilterId: string
+  borderClass: string
+  bgHandleClass: string
+  ringClass: string
+  textClass: string
+  shadowClass: string
+  description: string
+}
+
+export const ASSISTANT_PRIORITY_TIERS: AssistantPriorityTier[] = [
+  {
+    key: 'assistant_chat_pref_1',
+    name: '1st Preference (Primary)',
+    rank: 1,
+    label: '1st Choice',
+    badge: 'Primary',
+    color: '#10b981',
+    activeColor: '#34d399',
+    trackColor: '#059669',
+    markerId: 'routing-arrow-green',
+    markerActiveId: 'routing-arrow-green-active',
+    glowFilterId: 'green-glow',
+    borderClass: 'border-emerald-400',
+    bgHandleClass: 'bg-emerald-400',
+    ringClass: 'ring-emerald-400/50',
+    textClass: 'text-emerald-400',
+    shadowClass: 'shadow-emerald-500/30',
+    description: 'Highest priority route. JobFinder AI executes turns on this target first.',
+  },
+  {
+    key: 'assistant_chat_pref_2',
+    name: '2nd Preference (Backup 1)',
+    rank: 2,
+    label: '2nd Choice',
+    badge: 'Backup 1',
+    color: '#38bdf8',
+    activeColor: '#7dd3fc',
+    trackColor: '#0284c7',
+    markerId: 'routing-arrow-blue',
+    markerActiveId: 'routing-arrow-blue-active',
+    glowFilterId: 'blue-glow',
+    borderClass: 'border-sky-400',
+    bgHandleClass: 'bg-sky-400',
+    ringClass: 'ring-sky-400/50',
+    textClass: 'text-sky-400',
+    shadowClass: 'shadow-sky-500/30',
+    description: 'First fallback target. Automatically used if 1st Choice exhausts quota or rate limits.',
+  },
+  {
+    key: 'assistant_chat_pref_3',
+    name: '3rd Preference (Backup 2)',
+    rank: 3,
+    label: '3rd Choice',
+    badge: 'Backup 2',
+    color: '#f59e0b',
+    activeColor: '#fcd34d',
+    trackColor: '#d97706',
+    markerId: 'routing-arrow-yellow',
+    markerActiveId: 'routing-arrow-yellow-active',
+    glowFilterId: 'yellow-glow',
+    borderClass: 'border-amber-400',
+    bgHandleClass: 'bg-amber-400',
+    ringClass: 'ring-amber-400/50',
+    textClass: 'text-amber-400',
+    shadowClass: 'shadow-amber-500/30',
+    description: 'Second fallback target. Automatically used before invoking server safety net.',
+  },
+]
+
+export interface TaskRoutingMapEditorProps {
+  scope?: 'general' | 'assistant'
   taskRouting: Record<string, string>
   credentials: CredentialItem[]
   costPolicy: 'FREE_ONLY' | 'FREE_PREFERRED' | 'ANY_CONFIGURED'
@@ -185,6 +266,7 @@ interface Coords {
 }
 
 export const TaskRoutingMapEditor: React.FC<TaskRoutingMapEditorProps> = ({
+  scope = 'general',
   taskRouting,
   credentials,
   costPolicy,
@@ -240,8 +322,13 @@ export const TaskRoutingMapEditor: React.FC<TaskRoutingMapEditorProps> = ({
       // If rect is 0 (e.g. in jsdom), provide deterministic fallback
       if (rect.width === 0 && rect.height === 0) {
         if (handleId.startsWith('task-')) {
-          const idx = TASK_DEFINITIONS.findIndex((t) => `task-${t.key}` === handleId)
-          newPositions[handleId] = { x: 350, y: 70 + (idx >= 0 ? idx : 0) * 125 }
+          if (handleId.startsWith('task-assistant_chat_pref_')) {
+            const idx = ASSISTANT_PRIORITY_TIERS.findIndex((t) => `task-${t.key}` === handleId)
+            newPositions[handleId] = { x: 350, y: 150 + (idx >= 0 ? idx : 0) * 80 }
+          } else {
+            const idx = TASK_DEFINITIONS.findIndex((t) => `task-${t.key}` === handleId)
+            newPositions[handleId] = { x: 350, y: 70 + (idx >= 0 ? idx : 0) * 125 }
+          }
         } else if (handleId.startsWith('provider-')) {
           const pIdx = PROVIDERS_INFO.findIndex((p) => `provider-${p.id}` === handleId)
           newPositions[handleId] = { x: 560, y: 140 + (pIdx >= 0 ? pIdx : 0) * 180 }
@@ -287,7 +374,7 @@ export const TaskRoutingMapEditor: React.FC<TaskRoutingMapEditorProps> = ({
       if (ro) ro.disconnect()
       clearTimeout(timer)
     }
-  }, [updateHandlePositions, credentials, taskRouting, expandedProviders])
+  }, [updateHandlePositions, credentials, taskRouting, expandedProviders, scope])
 
   // Map credentials by provider with friendly name defaults guaranteed
   const credentialsByProvider = useMemo(() => {
@@ -316,7 +403,58 @@ export const TaskRoutingMapEditor: React.FC<TaskRoutingMapEditorProps> = ({
       providerId: string
       isPaid: boolean
       isCooldown: boolean
+      tierConfig?: AssistantPriorityTier
     }> = []
+
+    if (scope === 'assistant') {
+      ASSISTANT_PRIORITY_TIERS.forEach((tier) => {
+        let targetId = taskRouting[tier.key]
+        if (!targetId && tier.key === 'assistant_chat_pref_1') {
+          targetId = taskRouting['assistant_chat']
+        }
+        if (!targetId || targetId.toLowerCase() === 'auto' || targetId.trim() === '') return
+
+        // Check if target is a provider
+        const provider = PROVIDERS_INFO.find((p) => p.id === targetId.toLowerCase())
+        if (provider) {
+          routes.push({
+            taskKey: tier.key,
+            taskName: tier.name,
+            targetId: provider.id,
+            targetType: 'provider',
+            targetName: provider.name,
+            providerId: provider.id,
+            isPaid: false,
+            isCooldown: false,
+            tierConfig: tier,
+          })
+          return
+        }
+
+        // Check if target is a specific credential
+        const cred = credentials.find((c) => getCredId(c) === targetId)
+        if (cred) {
+          const prov = PROVIDERS_INFO.find((p) => p.id === cred.provider.toLowerCase())
+          const credId = getCredId(cred)
+          const provCreds = credentialsByProvider[cred.provider.toLowerCase()] || []
+          const credIdx = provCreds.findIndex((c) => getCredId(c) === credId)
+          const friendlyName = getFriendlyCredentialName(cred, credIdx >= 0 ? credIdx : 0)
+
+          routes.push({
+            taskKey: tier.key,
+            taskName: tier.name,
+            targetId: credId,
+            targetType: 'credential',
+            targetName: `${prov ? prov.shortName : cred.provider} / ${friendlyName}`,
+            providerId: cred.provider.toLowerCase(),
+            isPaid: cred.costTier === 'PAID_TIER',
+            isCooldown: activeCooldowns.includes(credId),
+            tierConfig: tier,
+          })
+        }
+      })
+      return routes
+    }
 
     TASK_DEFINITIONS.forEach((task) => {
       const targetId = getTaskRouteTarget(taskRouting, task.key, credentials)
@@ -361,7 +499,7 @@ export const TaskRoutingMapEditor: React.FC<TaskRoutingMapEditorProps> = ({
     })
 
     return routes
-  }, [taskRouting, credentials, credentialsByProvider, activeCooldowns])
+  }, [scope, taskRouting, credentials, credentialsByProvider, activeCooldowns])
 
   // Count configured routes
   const routesCount = activeRoutes.length
@@ -422,6 +560,9 @@ export const TaskRoutingMapEditor: React.FC<TaskRoutingMapEditorProps> = ({
 
     setCostWarningMessage(null)
     await onSaveRoute(taskKey, targetId)
+    if (taskKey === 'assistant_chat_pref_1') {
+      await onSaveRoute('assistant_chat', targetId)
+    }
   }
 
   // Release pointer to complete drag
@@ -587,8 +728,19 @@ export const TaskRoutingMapEditor: React.FC<TaskRoutingMapEditorProps> = ({
             >
               <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#10b981" />
             </marker>
+            <marker
+              id="routing-arrow-green"
+              viewBox="0 0 10 10"
+              refX="8"
+              refY="5"
+              markerWidth="6"
+              markerHeight="6"
+              orient="auto"
+            >
+              <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#10b981" />
+            </marker>
 
-            {/* Active Glowing Arrowhead Marker */}
+            {/* Active Glowing Emerald Marker */}
             <marker
               id="routing-arrow-active"
               viewBox="0 0 10 10"
@@ -600,10 +752,78 @@ export const TaskRoutingMapEditor: React.FC<TaskRoutingMapEditorProps> = ({
             >
               <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#34d399" />
             </marker>
+            <marker
+              id="routing-arrow-green-active"
+              viewBox="0 0 10 10"
+              refX="8"
+              refY="5"
+              markerWidth="7"
+              markerHeight="7"
+              orient="auto"
+            >
+              <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#34d399" />
+            </marker>
 
-            {/* Subtle Emerald Glow Filter */}
+            {/* Blue / Sky Arrowhead Marker */}
+            <marker
+              id="routing-arrow-blue"
+              viewBox="0 0 10 10"
+              refX="8"
+              refY="5"
+              markerWidth="6"
+              markerHeight="6"
+              orient="auto"
+            >
+              <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#0284c7" />
+            </marker>
+            <marker
+              id="routing-arrow-blue-active"
+              viewBox="0 0 10 10"
+              refX="8"
+              refY="5"
+              markerWidth="7"
+              markerHeight="7"
+              orient="auto"
+            >
+              <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#38bdf8" />
+            </marker>
+
+            {/* Yellow / Amber Arrowhead Marker */}
+            <marker
+              id="routing-arrow-yellow"
+              viewBox="0 0 10 10"
+              refX="8"
+              refY="5"
+              markerWidth="6"
+              markerHeight="6"
+              orient="auto"
+            >
+              <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#d97706" />
+            </marker>
+            <marker
+              id="routing-arrow-yellow-active"
+              viewBox="0 0 10 10"
+              refX="8"
+              refY="5"
+              markerWidth="7"
+              markerHeight="7"
+              orient="auto"
+            >
+              <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="#f59e0b" />
+            </marker>
+
+            {/* Subtle Glow Filters */}
             <filter id="emerald-glow" x="-20%" y="-20%" width="140%" height="140%">
               <feDropShadow dx="0" dy="0" stdDeviation="3" floodColor="#10b981" floodOpacity="0.6" />
+            </filter>
+            <filter id="green-glow" x="-20%" y="-20%" width="140%" height="140%">
+              <feDropShadow dx="0" dy="0" stdDeviation="3" floodColor="#10b981" floodOpacity="0.6" />
+            </filter>
+            <filter id="blue-glow" x="-20%" y="-20%" width="140%" height="140%">
+              <feDropShadow dx="0" dy="0" stdDeviation="3" floodColor="#38bdf8" floodOpacity="0.6" />
+            </filter>
+            <filter id="yellow-glow" x="-20%" y="-20%" width="140%" height="140%">
+              <feDropShadow dx="0" dy="0" stdDeviation="3" floodColor="#f59e0b" floodOpacity="0.6" />
             </filter>
           </defs>
 
@@ -629,6 +849,19 @@ export const TaskRoutingMapEditor: React.FC<TaskRoutingMapEditorProps> = ({
             const dx = Math.max(60, Math.abs(targetCoords.x - sourceCoords.x) * 0.48)
 
             const pathD = `M ${sourceCoords.x} ${sourceCoords.y} C ${sourceCoords.x + dx} ${sourceCoords.y}, ${targetCoords.x - dx} ${targetCoords.y}, ${targetCoords.x} ${targetCoords.y}`
+
+            const baseTrackColor = isHovered || isSelected
+              ? (route.tierConfig?.color || '#10b981')
+              : (route.tierConfig?.trackColor || '#059669')
+            const flowColor = isHovered || isSelected
+              ? (route.tierConfig?.activeColor || '#a7f3d0')
+              : (route.tierConfig?.color || '#34d399')
+            const markerVal = isHovered || isSelected
+              ? `url(#${route.tierConfig?.markerActiveId || 'routing-arrow-active'})`
+              : `url(#${route.tierConfig?.markerId || 'routing-arrow'})`
+            const filterVal = isHovered || isSelected
+              ? `url(#${route.tierConfig?.glowFilterId || 'emerald-glow'})`
+              : undefined
 
             return (
               <g
@@ -660,7 +893,7 @@ export const TaskRoutingMapEditor: React.FC<TaskRoutingMapEditorProps> = ({
                 {/* Base connection track */}
                 <path
                   d={pathD}
-                  stroke={isHovered || isSelected ? '#10b981' : '#059669'}
+                  stroke={baseTrackColor}
                   strokeWidth={isHovered || isSelected ? 2.5 : 1.75}
                   strokeOpacity={isHovered || isSelected ? 0.9 : 0.45}
                   strokeLinecap="round"
@@ -668,15 +901,15 @@ export const TaskRoutingMapEditor: React.FC<TaskRoutingMapEditorProps> = ({
                   className="transition-all duration-200 motion-reduce:transition-none"
                 />
 
-                {/* Subtle animated emerald dashed flow for ALL saved routes */}
+                {/* Subtle animated dashed flow for ALL saved routes */}
                 <path
                   d={pathD}
-                  stroke={isHovered || isSelected ? '#a7f3d0' : '#34d399'}
+                  stroke={flowColor}
                   strokeWidth={isHovered || isSelected ? 2.5 : 1.75}
                   strokeLinecap="round"
                   fill="none"
-                  markerEnd={isHovered || isSelected ? 'url(#routing-arrow-active)' : 'url(#routing-arrow)'}
-                  filter={isHovered || isSelected ? 'url(#emerald-glow)' : undefined}
+                  markerEnd={markerVal}
+                  filter={filterVal}
                   className="routing-flow-animated transition-all duration-200 motion-reduce:transition-none"
                 />
               </g>
@@ -690,12 +923,17 @@ export const TaskRoutingMapEditor: React.FC<TaskRoutingMapEditorProps> = ({
                 const sCoords = handlePositions[`task-${dragSourceTask}`]
                 const dx = Math.max(40, Math.abs(dragCurrentCoords.x - sCoords.x) * 0.48)
                 const dragPathD = `M ${sCoords.x} ${sCoords.y} C ${sCoords.x + dx} ${sCoords.y}, ${dragCurrentCoords.x - dx} ${dragCurrentCoords.y}, ${dragCurrentCoords.x} ${dragCurrentCoords.y}`
+                const activeDragTier = ASSISTANT_PRIORITY_TIERS.find((t) => t.key === dragSourceTask)
+                const dragTrackColor = activeDragTier ? activeDragTier.trackColor : '#10b981'
+                const dragFlowColor = activeDragTier ? activeDragTier.color : '#34d399'
+                const dragMarkerVal = activeDragTier ? `url(#${activeDragTier.markerActiveId})` : 'url(#routing-arrow-active)'
+                const dragFilterVal = activeDragTier ? `url(#${activeDragTier.glowFilterId})` : 'url(#emerald-glow)'
 
                 return (
                   <>
                     <path
                       d={dragPathD}
-                      stroke="#10b981"
+                      stroke={dragTrackColor}
                       strokeWidth="2"
                       strokeOpacity="0.4"
                       fill="none"
@@ -703,13 +941,13 @@ export const TaskRoutingMapEditor: React.FC<TaskRoutingMapEditorProps> = ({
                     />
                     <path
                       d={dragPathD}
-                      stroke="#34d399"
+                      stroke={dragFlowColor}
                       strokeWidth="2.5"
                       fill="none"
                       strokeLinecap="round"
-                      markerEnd="url(#routing-arrow-active)"
+                      markerEnd={dragMarkerVal}
                       className="routing-flow-animated"
-                      filter="url(#emerald-glow)"
+                      filter={dragFilterVal}
                     />
                   </>
                 )
@@ -720,155 +958,347 @@ export const TaskRoutingMapEditor: React.FC<TaskRoutingMapEditorProps> = ({
 
         {/* 2-COLUMN NODE CANVAS WITH SPACIOUS GAP */}
         <div className="flex flex-row items-stretch justify-between gap-6 sm:gap-10 lg:gap-16 relative z-20 min-w-[650px]">
-          {/* COLUMN 1: JOBFINDER AI TASKS (LEFT) — INCREASED VERTICAL RHYTHM & NODE SIZE */}
+          {/* COLUMN 1: JOBFINDER AI TASKS OR DEDICATED JOBFINDER AI COPILOT NODE (LEFT) */}
           <div className="w-[300px] sm:w-[325px] lg:w-[350px] shrink-0 space-y-5 sm:space-y-6">
-            <div className="flex items-center justify-between pb-1 px-1">
-              <span className="text-[11px] uppercase font-bold text-primary-secondary tracking-wider">
-                JobFinder AI Tasks
-              </span>
-              <span className="text-[10px] text-primary-secondary font-mono">
-                {TASK_DEFINITIONS.length} tasks
-              </span>
-            </div>
+            {scope === 'assistant' ? (
+              <div className="space-y-4">
+                <div className="flex items-center justify-between pb-1 px-1">
+                  <span className="text-[11px] uppercase font-bold text-primary-secondary tracking-wider">
+                    JobFinder AI Copilot
+                  </span>
+                  <span className="text-[10px] text-emerald-400 font-mono flex items-center gap-1">
+                    <Sparkles className="w-3 h-3" />
+                    Single Source Node
+                  </span>
+                </div>
 
-            {TASK_DEFINITIONS.map((task) => {
-              const currentPref = getTaskRouteTarget(taskRouting, task.key, credentials)
-              const isConnecting = activeConnectingTask === task.key || dragSourceTask === task.key
-              const isRouteActive = currentPref && currentPref !== 'auto' && currentPref.trim() !== ''
-              const Icon = task.icon
-
-              // Find target info
-              let targetLabel = 'Auto'
-              if (isRouteActive && currentPref) {
-                const prov = PROVIDERS_INFO.find((p) => p.id === currentPref.toLowerCase())
-                if (prov) {
-                  targetLabel = prov.shortName
-                } else {
-                  const cred = credentials.find((c) => getCredId(c) === currentPref)
-                  if (cred) {
-                    const provCreds = credentialsByProvider[cred.provider.toLowerCase()] || []
-                    const credIdx = provCreds.findIndex((c) => getCredId(c) === getCredId(cred))
-                    targetLabel = getFriendlyCredentialName(cred, credIdx >= 0 ? credIdx : 0)
-                  }
-                }
-              }
-
-              return (
+                {/* Dedicated JobFinder AI Source Node */}
                 <div
-                  key={task.key}
-                  data-testid={`task-node-${task.key}`}
-                  onClick={() => setViewingTaskKey(task.key)}
-                  className={`relative p-3.5 sm:p-4 rounded-xl border transition-all cursor-pointer group flex flex-col justify-between ${
-                    isConnecting
-                      ? 'bg-surface border-emerald-400 ring-2 ring-emerald-500/20 shadow-lg'
-                      : isRouteActive
-                      ? 'bg-surface border-border hover:border-emerald-500/50 shadow-sm'
-                      : 'bg-surface-subtle border-border/70 hover:border-border hover:bg-surface/80'
-                  }`}
+                  data-testid="jobfinder-ai-node"
+                  className="relative p-4 sm:p-5 rounded-xl border border-emerald-500/30 bg-[#121212] shadow-lg shadow-black/40 space-y-4"
                 >
-                  {/* 1. Header: Icon + Task Name + Capability Badge */}
-                  <div className="flex items-start justify-between gap-2.5">
+                  {/* Node Header */}
+                  <div className="flex items-start justify-between gap-3 border-b border-border/80 pb-3">
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="w-8 h-8 rounded-lg bg-[#141414] border border-border flex items-center justify-center text-emerald-400 shrink-0 group-hover:scale-105 transition-transform">
-                        <Icon className="w-4 h-4" />
+                      <div className="w-9 h-9 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0 shadow-sm shadow-emerald-500/20">
+                        <Sparkles className="w-5 h-5" />
                       </div>
-                      <h4 className="text-xs sm:text-sm font-semibold text-white truncate leading-tight">
-                        {task.name}
-                      </h4>
+                      <div>
+                        <h4 className="text-sm font-bold text-white leading-tight">JobFinder AI</h4>
+                        <span className="text-[11px] text-primary-secondary">Autonomous Career Copilot</span>
+                      </div>
                     </div>
-                    <span className="text-[9px] font-medium px-2 py-0.5 rounded bg-surface border border-border text-primary-secondary shrink-0 tracking-wide">
-                      {task.badge}
+                    <span className="text-[9px] font-bold uppercase px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 tracking-wider shrink-0">
+                      Copilot Hub
                     </span>
                   </div>
 
-                  {/* 2. Short description explaining the task (1-2 concise lines) */}
-                  <p className="text-[11px] text-primary-secondary leading-relaxed mt-2.5 line-clamp-2">
-                    {task.description}
+                  <p className="text-[11px] text-primary-secondary leading-relaxed">
+                    Dedicated 3-tier priority routing. Turns execute on 1st Choice → 2nd Choice → 3rd Choice before safety net.
                   </p>
 
-                  {/* 3. Current routing status */}
-                  <div className="mt-3 pt-2.5 border-t border-border/50 flex items-center justify-between text-[10px] font-mono">
-                    {isRouteActive ? (
-                      <div
-                        className="text-emerald-400 flex items-center gap-1.5 min-w-0"
-                        title="Preferred route active. Click task for details or connection line to inspect."
-                      >
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0 shadow-[0_0_6px_#10b981]" />
-                        <span className="truncate">{targetLabel}</span>
-                      </div>
-                    ) : (
-                      <div className="text-primary-secondary/70 flex items-center gap-1.5">
-                        <span className="w-1.5 h-1.5 rounded-full bg-primary-secondary/40 shrink-0" />
-                        <span>Auto (Priority Chain)</span>
-                      </div>
-                    )}
+                  {/* 3 Color-Coded Priority Tiers */}
+                  <div className="space-y-3 pt-1">
+                    {ASSISTANT_PRIORITY_TIERS.map((tier) => {
+                      let currentPref = taskRouting[tier.key]
+                      if (!currentPref && tier.key === 'assistant_chat_pref_1') {
+                        currentPref = taskRouting['assistant_chat']
+                      }
+                      const isRouteActive = Boolean(currentPref && currentPref !== 'auto' && currentPref.trim() !== '')
+                      const isConnecting = activeConnectingTask === tier.key || dragSourceTask === tier.key
+
+                      // Format target display label
+                      let targetLabel = 'Auto (Safety Net)'
+                      if (isRouteActive && currentPref) {
+                        const prov = PROVIDERS_INFO.find((p) => p.id === currentPref.toLowerCase())
+                        if (prov) {
+                          targetLabel = prov.shortName
+                        } else {
+                          const cred = credentials.find((c) => getCredId(c) === currentPref)
+                          if (cred) {
+                            const provCreds = credentialsByProvider[cred.provider.toLowerCase()] || []
+                            const credIdx = provCreds.findIndex((c) => getCredId(c) === getCredId(cred))
+                            targetLabel = getFriendlyCredentialName(cred, credIdx >= 0 ? credIdx : 0)
+                          }
+                        }
+                      }
+
+                      return (
+                        <div
+                          key={tier.key}
+                          data-testid={`assistant-priority-row-${tier.rank}`}
+                          className={`relative p-3 rounded-lg border transition-all ${
+                            isConnecting
+                              ? `bg-surface ${tier.borderClass} ring-2 ${tier.ringClass} shadow`
+                              : isRouteActive
+                              ? 'bg-surface border-border hover:border-zinc-600'
+                              : 'bg-surface-subtle border-border/70 hover:border-border'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                              <span className={`w-2.5 h-2.5 rounded-full ${tier.bgHandleClass} shrink-0`} />
+                              <span className="text-xs font-bold text-white">{tier.label}</span>
+                              <span className={`text-[9px] font-semibold px-1.5 py-0.2 rounded border ${tier.borderClass} ${tier.textClass} bg-transparent`}>
+                                {tier.badge}
+                              </span>
+                            </div>
+                            {isRouteActive && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  onRemoveRoute(tier.key)
+                                  if (tier.key === 'assistant_chat_pref_1') {
+                                    onRemoveRoute('assistant_chat')
+                                  }
+                                }}
+                                className="text-[10px] text-zinc-400 hover:text-amber-400 underline cursor-pointer"
+                              >
+                                Reset
+                              </button>
+                            )}
+                          </div>
+
+                          <div className="mt-1.5 flex items-center justify-between text-[11px]">
+                            <span className="text-primary-secondary text-[10px]">Target:</span>
+                            <span className={`font-mono font-medium truncate max-w-[170px] ${isRouteActive ? tier.textClass : 'text-primary-secondary/70'}`}>
+                              {targetLabel}
+                            </span>
+                          </div>
+
+                          {/* Accessible select for dropdown selection */}
+                          <select
+                            aria-label={`Target for ${tier.name}`}
+                            value={currentPref || 'auto'}
+                            onClick={(e) => e.stopPropagation()}
+                            onChange={(e) => {
+                              if (e.target.value === 'auto') {
+                                onRemoveRoute(tier.key)
+                                if (tier.key === 'assistant_chat_pref_1') {
+                                  onRemoveRoute('assistant_chat')
+                                }
+                              } else {
+                                validateAndSaveRoute(tier.key, e.target.value)
+                                if (tier.key === 'assistant_chat_pref_1') {
+                                  validateAndSaveRoute('assistant_chat', e.target.value)
+                                }
+                              }
+                            }}
+                            className="sr-only"
+                            tabIndex={-1}
+                          >
+                            <option value="auto">Auto (Safety Net)</option>
+                            <optgroup label="Providers">
+                              {PROVIDERS_INFO.map((p) => (
+                                <option key={p.id} value={p.id}>
+                                  {p.name}
+                                </option>
+                              ))}
+                            </optgroup>
+                            {credentials.length > 0 && (
+                              <optgroup label="Specific Credentials">
+                                {credentials.map((c, idx) => {
+                                  const credId = getCredId(c)
+                                  const mKey = getMaskedKey(c)
+                                  const fName = getFriendlyCredentialName(c, idx)
+                                  return (
+                                    <option key={credId} value={credId}>
+                                      {fName} {mKey ? `(${mKey})` : ''}
+                                    </option>
+                                  )
+                                })}
+                              </optgroup>
+                            )}
+                          </select>
+
+                          {/* Right connection dot/handle */}
+                          <div
+                            data-handle-id={`task-${tier.key}`}
+                            onPointerDown={(e) => handlePointerDownTask(tier.key, e)}
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              handleTaskHandleClick(tier.key)
+                            }}
+                            title={`Drag or click to route ${tier.name}`}
+                            className={`absolute -right-3.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full bg-[#181818] border-2 flex items-center justify-center cursor-grab active:cursor-grabbing hover:scale-125 transition-transform z-20 ${
+                              isConnecting
+                                ? `${tier.borderClass} ring-2 ${tier.ringClass} scale-125`
+                                : isRouteActive
+                                ? `${tier.borderClass} ${tier.shadowClass}`
+                                : 'border-border hover:border-white'
+                            }`}
+                          >
+                            <span className={`w-2 h-2 rounded-full ${isRouteActive || isConnecting ? tier.bgHandleClass : 'bg-primary-secondary'}`} />
+                          </div>
+                        </div>
+                      )
+                    })}
                   </div>
 
-                  {/* Visually hidden accessible selector fallback for keyboard / screen-reader accessibility */}
-                  <select
-                    aria-label={`Preferred provider for ${task.name}`}
-                    value={currentPref || 'auto'}
-                    onClick={(e) => e.stopPropagation()}
-                    onChange={(e) => {
-                      if (e.target.value === 'auto') {
-                        onRemoveRoute(task.key)
-                      } else {
-                        validateAndSaveRoute(task.key, e.target.value)
-                      }
-                    }}
-                    className="sr-only"
-                    tabIndex={-1}
-                  >
-                    <option value="auto">Auto (Priority Chain)</option>
-                    <optgroup label="Providers">
-                      {PROVIDERS_INFO.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.name}
-                        </option>
-                      ))}
-                    </optgroup>
-                    {credentials.length > 0 && (
-                      <optgroup label="Specific Credentials">
-                        {credentials.map((c, idx) => {
-                          const credId = getCredId(c)
-                          const mKey = getMaskedKey(c)
-                          const fName = getFriendlyCredentialName(c, idx)
-                          return (
-                            <option key={credId} value={credId}>
-                              {fName} {mKey ? `(${mKey})` : ''}
-                            </option>
-                          )
-                        })}
-                      </optgroup>
-                    )}
-                  </select>
-
-                  {/* OUTPUT CONNECTION HANDLE (DRAG OR CLICK TO ROUTE) */}
-                  <div
-                    data-handle-id={`task-${task.key}`}
-                    onPointerDown={(e) => handlePointerDownTask(task.key, e)}
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      handleTaskHandleClick(task.key)
-                    }}
-                    title={`Drag or click to route ${task.name}`}
-                    className={`absolute -right-3.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full bg-[#181818] border-2 flex items-center justify-center cursor-grab active:cursor-grabbing hover:scale-125 transition-transform z-20 ${
-                      isConnecting
-                        ? 'border-emerald-400 ring-2 ring-emerald-400/50 scale-125 bg-emerald-500/20'
-                        : isRouteActive
-                        ? 'border-emerald-400 shadow-sm shadow-emerald-500/30'
-                        : 'border-border hover:border-emerald-400'
-                    }`}
-                  >
-                    <span
-                      className={`w-2 h-2 rounded-full ${
-                        isRouteActive || isConnecting ? 'bg-emerald-400' : 'bg-primary-secondary group-hover:bg-emerald-400'
-                      }`}
-                    />
+                  {/* Safety Net Info */}
+                  <div className="p-2.5 rounded-lg bg-surface-subtle border border-border/80 text-[10px] text-primary-secondary leading-relaxed space-y-1">
+                    <span className="text-white font-semibold flex items-center gap-1">
+                      <ShieldCheck className="w-3 h-3 text-emerald-400" />
+                      Safety Net Fallback
+                    </span>
+                    <p>
+                      If all 3 choices are exhausted, queries fall back to server dedicated Gemini keys and the general pool.
+                    </p>
                   </div>
                 </div>
-              )
-            })}
+              </div>
+            ) : (
+              <>
+                <div className="flex items-center justify-between pb-1 px-1">
+                  <span className="text-[11px] uppercase font-bold text-primary-secondary tracking-wider">
+                    JobFinder AI Tasks
+                  </span>
+                  <span className="text-[10px] text-primary-secondary font-mono">
+                    {TASK_DEFINITIONS.length} tasks
+                  </span>
+                </div>
+
+                {TASK_DEFINITIONS.map((task) => {
+                  const currentPref = getTaskRouteTarget(taskRouting, task.key, credentials)
+                  const isConnecting = activeConnectingTask === task.key || dragSourceTask === task.key
+                  const isRouteActive = currentPref && currentPref !== 'auto' && currentPref.trim() !== ''
+                  const Icon = task.icon
+
+                  // Find target info
+                  let targetLabel = 'Auto'
+                  if (isRouteActive && currentPref) {
+                    const prov = PROVIDERS_INFO.find((p) => p.id === currentPref.toLowerCase())
+                    if (prov) {
+                      targetLabel = prov.shortName
+                    } else {
+                      const cred = credentials.find((c) => getCredId(c) === currentPref)
+                      if (cred) {
+                        const provCreds = credentialsByProvider[cred.provider.toLowerCase()] || []
+                        const credIdx = provCreds.findIndex((c) => getCredId(c) === getCredId(cred))
+                        targetLabel = getFriendlyCredentialName(cred, credIdx >= 0 ? credIdx : 0)
+                      }
+                    }
+                  }
+
+                  return (
+                    <div
+                      key={task.key}
+                      data-testid={`task-node-${task.key}`}
+                      onClick={() => setViewingTaskKey(task.key)}
+                      className={`relative p-3.5 sm:p-4 rounded-xl border transition-all cursor-pointer group flex flex-col justify-between ${
+                        isConnecting
+                          ? 'bg-surface border-emerald-400 ring-2 ring-emerald-500/20 shadow-lg'
+                          : isRouteActive
+                          ? 'bg-surface border-border hover:border-emerald-500/50 shadow-sm'
+                          : 'bg-surface-subtle border-border/70 hover:border-border hover:bg-surface/80'
+                      }`}
+                    >
+                      {/* 1. Header: Icon + Task Name + Capability Badge */}
+                      <div className="flex items-start justify-between gap-2.5">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div className="w-8 h-8 rounded-lg bg-[#141414] border border-border flex items-center justify-center text-emerald-400 shrink-0 group-hover:scale-105 transition-transform">
+                            <Icon className="w-4 h-4" />
+                          </div>
+                          <h4 className="text-xs sm:text-sm font-semibold text-white truncate leading-tight">
+                            {task.name}
+                          </h4>
+                        </div>
+                        <span className="text-[9px] font-medium px-2 py-0.5 rounded bg-surface border border-border text-primary-secondary shrink-0 tracking-wide">
+                          {task.badge}
+                        </span>
+                      </div>
+
+                      {/* 2. Short description explaining the task (1-2 concise lines) */}
+                      <p className="text-[11px] text-primary-secondary leading-relaxed mt-2.5 line-clamp-2">
+                        {task.description}
+                      </p>
+
+                      {/* 3. Current routing status */}
+                      <div className="mt-3 pt-2.5 border-t border-border/50 flex items-center justify-between text-[10px] font-mono">
+                        {isRouteActive ? (
+                          <div
+                            className="text-emerald-400 flex items-center gap-1.5 min-w-0"
+                            title="Preferred route active. Click task for details or connection line to inspect."
+                          >
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0 shadow-[0_0_6px_#10b981]" />
+                            <span className="truncate">{targetLabel}</span>
+                          </div>
+                        ) : (
+                          <div className="text-primary-secondary/70 flex items-center gap-1.5">
+                            <span className="w-1.5 h-1.5 rounded-full bg-primary-secondary/40 shrink-0" />
+                            <span>Auto (Priority Chain)</span>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Visually hidden accessible selector fallback for keyboard / screen-reader accessibility */}
+                      <select
+                        aria-label={`Preferred provider for ${task.name}`}
+                        value={currentPref || 'auto'}
+                        onClick={(e) => e.stopPropagation()}
+                        onChange={(e) => {
+                          if (e.target.value === 'auto') {
+                            onRemoveRoute(task.key)
+                          } else {
+                            validateAndSaveRoute(task.key, e.target.value)
+                          }
+                        }}
+                        className="sr-only"
+                        tabIndex={-1}
+                      >
+                        <option value="auto">Auto (Priority Chain)</option>
+                        <optgroup label="Providers">
+                          {PROVIDERS_INFO.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.name}
+                            </option>
+                          ))}
+                        </optgroup>
+                        {credentials.length > 0 && (
+                          <optgroup label="Specific Credentials">
+                            {credentials.map((c, idx) => {
+                              const credId = getCredId(c)
+                              const mKey = getMaskedKey(c)
+                              const fName = getFriendlyCredentialName(c, idx)
+                              return (
+                                <option key={credId} value={credId}>
+                                  {fName} {mKey ? `(${mKey})` : ''}
+                                </option>
+                              )
+                            })}
+                          </optgroup>
+                        )}
+                      </select>
+
+                      {/* OUTPUT CONNECTION HANDLE (DRAG OR CLICK TO ROUTE) */}
+                      <div
+                        data-handle-id={`task-${task.key}`}
+                        onPointerDown={(e) => handlePointerDownTask(task.key, e)}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          handleTaskHandleClick(task.key)
+                        }}
+                        title={`Drag or click to route ${task.name}`}
+                        className={`absolute -right-3.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full bg-[#181818] border-2 flex items-center justify-center cursor-grab active:cursor-grabbing hover:scale-125 transition-transform z-20 ${
+                          isConnecting
+                            ? 'border-emerald-400 ring-2 ring-emerald-400/50 scale-125 bg-emerald-500/20'
+                            : isRouteActive
+                            ? 'border-emerald-400 shadow-sm shadow-emerald-500/30'
+                            : 'border-border hover:border-emerald-400'
+                        }`}
+                      >
+                        <span
+                          className={`w-2 h-2 rounded-full ${
+                            isRouteActive || isConnecting ? 'bg-emerald-400' : 'bg-primary-secondary group-hover:bg-emerald-400'
+                          }`}
+                        />
+                      </div>
+                    </div>
+                  )
+                })}
+              </>
+            )}
           </div>
 
           {/* COLUMN 2: AI PROVIDERS & CREDENTIALS (RIGHT - VERTICALLY CENTERED AS A GROUP) */}
@@ -1190,9 +1620,16 @@ export const TaskRoutingMapEditor: React.FC<TaskRoutingMapEditorProps> = ({
 
       {/* 2. PREFERRED ROUTE MODAL (CLICKING CONNECTION LINE) */}
       {selectedRouteTask && (() => {
+        const assistantTier = ASSISTANT_PRIORITY_TIERS.find((t) => t.key === selectedRouteTask)
         const task = TASK_DEFINITIONS.find((t) => t.key === selectedRouteTask)
-        const targetId = getTaskRouteTarget(taskRouting, selectedRouteTask, credentials)
-        let targetTitle = 'Auto (Priority Chain)'
+        let targetId: string | undefined = taskRouting[selectedRouteTask]
+        if (!targetId && selectedRouteTask === 'assistant_chat_pref_1') {
+          targetId = taskRouting['assistant_chat']
+        }
+        if (!targetId) {
+          targetId = getTaskRouteTarget(taskRouting, selectedRouteTask, credentials)
+        }
+        let targetTitle = 'Auto (Safety Net)'
         let targetType = 'Auto Fallback'
         let providerName = 'All Configured'
 
@@ -1213,17 +1650,25 @@ export const TaskRoutingMapEditor: React.FC<TaskRoutingMapEditorProps> = ({
           }
         }
 
+        const routeTitle = assistantTier
+          ? `JobFinder AI: ${assistantTier.name}`
+          : `Preferred Route: ${task?.name || selectedRouteTask}`
+
         return (
           <Modal
             isOpen={Boolean(selectedRouteTask)}
             onClose={() => setSelectedRouteTask(null)}
             title={
               <div className="flex items-center gap-2">
-                <CheckCircle2 className="w-5 h-5 text-emerald-400" />
-                <span>Preferred Route: {task?.name}</span>
+                <CheckCircle2 className={`w-5 h-5 ${assistantTier ? assistantTier.textClass : 'text-emerald-400'}`} />
+                <span>{routeTitle}</span>
               </div>
             }
-            description="Routing preference configuration. If preferred target fails, JobFinder fallback executes automatically."
+            description={
+              assistantTier
+                ? `JobFinder AI priority route. Turns execute on this target during ${assistantTier.label} before falling back to next tier or safety net.`
+                : 'Routing preference configuration. If preferred target fails, JobFinder fallback executes automatically.'
+            }
             maxWidth="md"
             footer={
               <div className="flex items-center justify-end gap-2 w-full">
@@ -1231,6 +1676,9 @@ export const TaskRoutingMapEditor: React.FC<TaskRoutingMapEditorProps> = ({
                   type="button"
                   onClick={async () => {
                     await onRemoveRoute(selectedRouteTask)
+                    if (selectedRouteTask === 'assistant_chat_pref_1') {
+                      await onRemoveRoute('assistant_chat')
+                    }
                     setSelectedRouteTask(null)
                   }}
                   className="px-3.5 py-1.5 rounded-lg text-xs font-medium text-red-400 hover:text-red-300 bg-red-500/10 border border-red-500/20 hover:bg-red-500/20 cursor-pointer transition-colors"
@@ -1253,7 +1701,7 @@ export const TaskRoutingMapEditor: React.FC<TaskRoutingMapEditorProps> = ({
                   <span className="text-[10px] text-primary-secondary uppercase font-semibold">
                     Preferred Target
                   </span>
-                  <p className="text-sm font-bold text-emerald-400 mt-1">{targetTitle}</p>
+                  <p className={`text-sm font-bold mt-1 ${assistantTier ? assistantTier.textClass : 'text-emerald-400'}`}>{targetTitle}</p>
                   <span className="text-[10px] text-primary-secondary">{targetType}</span>
                 </div>
                 <div className="bg-surface-subtle p-3 rounded-lg border border-border">
@@ -1277,11 +1725,18 @@ export const TaskRoutingMapEditor: React.FC<TaskRoutingMapEditorProps> = ({
               </div>
 
               <div className="p-3 rounded-lg bg-emerald-500/5 border border-emerald-500/20 text-xs text-primary-secondary leading-relaxed">
-                <strong className="text-emerald-300 font-semibold">3-Tier Fallback Guarantee:</strong>{' '}
-                JobFinder prioritizes <span className="text-white font-medium">{targetTitle}</span> for{' '}
-                <span className="text-white font-medium">{task?.name}</span>. If this target experiences
-                rate limits, network errors, or quota exhaustion, JobFinder&apos;s existing fallback architecture
-                (Model → Credential → Provider) remains active and automatically handles execution.
+                <strong className="text-emerald-300 font-semibold">Fallback Guarantee:</strong>{' '}
+                {assistantTier ? (
+                  <span>
+                    JobFinder AI prioritizes <span className="text-white font-medium">{targetTitle}</span> for{' '}
+                    <span className="text-white font-medium">{assistantTier.label}</span>. If this target experiences rate limits, errors, or quota exhaustion, execution advances sequentially (1st Choice → 2nd Choice → 3rd Choice) before falling back to the server safety net pool.
+                  </span>
+                ) : (
+                  <span>
+                    JobFinder prioritizes <span className="text-white font-medium">{targetTitle}</span> for{' '}
+                    <span className="text-white font-medium">{task?.name}</span>. If this target experiences rate limits, network errors, or quota exhaustion, JobFinder&apos;s existing fallback architecture (Model → Credential → Provider) remains active and automatically handles execution.
+                  </span>
+                )}
               </div>
             </div>
           </Modal>

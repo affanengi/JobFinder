@@ -158,6 +158,7 @@ class AISettingsService:
             "projectScope": scope_dict,
             "costTier": request.costTier.value,
             "enabled": request.enabled,
+            "category": getattr(request, "category", "general") or "general",
             "createdAt": now_iso,
             "updatedAt": now_iso,
         }
@@ -189,6 +190,7 @@ class AISettingsService:
             ),
             costTier=request.costTier,
             enabled=request.enabled,
+            category=doc_data.get("category", "general"),
             createdAt=now_iso,
             updatedAt=now_iso,
         )
@@ -226,6 +228,7 @@ class AISettingsService:
             ),
             costTier=CredentialTier(data.get("costTier", CredentialTier.FREE_TIER.value)),
             enabled=data.get("enabled", True),
+            category=data.get("category", "general"),
             createdAt=data.get("createdAt", ""),
             updatedAt=data.get("updatedAt", ""),
         )
@@ -260,6 +263,7 @@ class AISettingsService:
                     ),
                     costTier=CredentialTier(data.get("costTier", CredentialTier.FREE_TIER.value)),
                     enabled=data.get("enabled", True),
+                    category=data.get("category", "general"),
                     createdAt=data.get("createdAt", ""),
                     updatedAt=data.get("updatedAt", ""),
                 )
@@ -296,6 +300,8 @@ class AISettingsService:
 
         if request.enabled is not None:
             updates["enabled"] = request.enabled
+        if request.category is not None:
+            updates["category"] = request.category
 
         if request.projectScope is not None:
             updates["projectScope"] = {
@@ -352,6 +358,7 @@ class AISettingsService:
             ),
             costTier=CredentialTier(updates.get("costTier", CredentialTier.FREE_TIER.value)),
             enabled=updates.get("enabled", True),
+            category=updates.get("category", "general"),
             createdAt=updates.get("createdAt", ""),
             updatedAt=updates.get("updatedAt", now_iso),
         )

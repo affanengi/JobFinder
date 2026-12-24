@@ -240,6 +240,23 @@ class AIOrchestrator:
         except Exception as err:
             logger.warning(f"Could not record AI execution telemetry for user {user_id}: {err}")
 
+    async def execute_task(
+        self,
+        request: ExecutionRequest,
+        profile: UserAIProfile | None = None,
+        explicit_model_chain: list[str] | None = None,
+        custom_adapter: BaseProviderAdapter | None = None,
+        **kwargs,
+    ) -> ExecutionResponse:
+        """Alias for execute() to provide direct task execution interface."""
+        return await self.execute(
+            request=request,
+            profile=profile,
+            explicit_model_chain=explicit_model_chain,
+            custom_adapter=custom_adapter,
+            **kwargs,
+        )
+
     async def execute(
         self,
         request: ExecutionRequest,

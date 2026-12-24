@@ -60,6 +60,9 @@ class AITelemetryRepository:
             )
         }
 
+        # In-memory storage cache
+        self._memory_telemetry[(user_id, execution_id)] = sanitized
+
         db = self._get_db()
         if db is not None:
             try:
@@ -75,12 +78,9 @@ class AITelemetryRepository:
                 )
                 return sanitized
             except Exception as e:
-                logger.error(f"Firestore error persisting telemetry for user {user_id}: {e}")
-                # Don't break the application, but raise to allow caller handling
-                raise RuntimeError(f"Database error persisting telemetry: {e}") from e
+                logger.warning(f"Firestore error persisting telemetry for user {user_id}: {e}")
+                return sanitized
 
-        # In-memory storage for test/dev environments
-        self._memory_telemetry[(user_id, execution_id)] = sanitized
         return sanitized
 
     def list_executions(self, user_id: str, limit: int = 50) -> list[dict[str, Any]]:
@@ -103,8 +103,7 @@ class AITelemetryRepository:
                         results.append(data)
                 return results
             except Exception as e:
-                logger.error(f"Firestore error querying telemetry for user {user_id}: {e}")
-                raise RuntimeError(f"Database error querying telemetry: {e}") from e
+                logger.warning(f"Firestore error querying telemetry for user {user_id}: {e}; falling back to memory store.")
 
         # In-memory fallback
         user_records = [v for (uid, _eid), v in self._memory_telemetry.items() if uid == user_id]
@@ -132,34 +131,63 @@ class AITelemetryRepository:
                     .document(user_id)
                     .collection("ai_telemetry")
                 )
-                query = coll_ref
-                if task_aliases:
-                    if len(task_aliases) == 1:
-                        query = query.where("task", "==", task_aliases[0])
-                    else:
-                        query = query.where("task", "in", task_aliases[:10])
-                if provider:
-                    # In Firestore, providerUsed is stored lowercase (e.g. "gemini")
-                    query = query.where("providerUsed", "==", provider.lower())
 
-                query = query.order_by("timestamp", direction="DESCENDING")
-                if cursor:
-                    query = query.start_after([cursor])
+                # If no filters are provided, single-field index on timestamp is used directly
+                if not task_aliases and not provider:
+                    query = coll_ref.order_by("timestamp", direction="DESCENDING")
+                    if cursor:
+                        query = query.start_after([cursor])
 
-                docs = list(query.limit(limit + 1).stream())
-                has_more = len(docs) > limit
-                items_docs = docs[:limit]
-                items = [d.to_dict() for d in items_docs if d.to_dict()]
-                next_cursor = items[-1].get("timestamp") if (has_more and items) else None
+                    docs = list(query.limit(limit + 1).stream())
+                    has_more = len(docs) > limit
+                    items_docs = docs[:limit]
+                    items = [d.to_dict() for d in items_docs if d.to_dict()]
+                    next_cursor = items[-1].get("timestamp") if (has_more and items) else None
 
-                return {
-                    "items": items,
-                    "next_cursor": next_cursor,
-                    "has_more": has_more,
-                }
+                    return {
+                        "items": items,
+                        "next_cursor": next_cursor,
+                        "has_more": has_more,
+                    }
+                else:
+                    # When task or provider filters are active, combining .where() with .order_by("timestamp", DESC)
+                    # triggers a Firestore FailedPrecondition (requires composite index).
+                    # To guarantee 100% resilience without requiring manual index creation, query timestamp DESC
+                    # and apply memory filtering over scanned records.
+                    query = coll_ref.order_by("timestamp", direction="DESCENDING")
+                    if cursor:
+                        query = query.start_after([cursor])
+
+                    matched_items: list[dict[str, Any]] = []
+                    has_more = False
+                    max_scan = 500
+
+                    for doc in query.limit(max_scan).stream():
+                        data = doc.to_dict()
+                        if not data:
+                            continue
+                        if task_aliases and data.get("task") not in task_aliases:
+                            continue
+                        if provider and str(data.get("providerUsed", "")).lower() != provider.lower():
+                            continue
+
+                        if len(matched_items) < limit:
+                            matched_items.append(data)
+                        else:
+                            has_more = True
+                            break
+
+                    next_cursor = matched_items[-1].get("timestamp") if (has_more and matched_items) else None
+
+                    return {
+                        "items": matched_items,
+                        "next_cursor": next_cursor,
+                        "has_more": has_more,
+                    }
             except Exception as e:
-                logger.error(f"Firestore error querying paginated telemetry for user {user_id}: {e}")
-                raise RuntimeError(f"Database error querying telemetry: {e}") from e
+                logger.warning(
+                    f"Firestore error querying paginated telemetry for user {user_id} ({e}); falling back to memory store."
+                )
 
         # In-memory fallback
         user_records = [v for (uid, _eid), v in self._memory_telemetry.items() if uid == user_id]
@@ -277,9 +305,11 @@ class AITelemetryRepository:
                     task_distribution[t_key] = task_distribution.get(t_key, 0) + 1
 
             except Exception as e:
-                logger.error(f"Firestore error calculating streaming summary for user {user_id}: {e}")
-                raise RuntimeError(f"Database error aggregating telemetry: {e}") from e
-        else:
+                logger.warning(f"Firestore error calculating streaming summary for user {user_id}: {e}; falling back to memory store.")
+                # Fall back to in-memory summary calculation below
+                db = None
+
+        if db is None:
             # In-memory storage iteration
             user_records = [v for (uid, _eid), v in self._memory_telemetry.items() if uid == user_id]
             for data in user_records:

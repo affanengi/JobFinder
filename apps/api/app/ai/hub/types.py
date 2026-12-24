@@ -22,6 +22,8 @@ class AITaskType(StrEnum):
     COMPANY_INTELLIGENCE = "company_intelligence"
     OUTREACH_DRAFT_GENERATION = "outreach_draft_generation"
     REPLY_INTENT_CLASSIFICATION = "reply_intent_classification"
+    ASSISTANT_CHAT = "assistant_chat"
+    ACTION_STAGING = "action_staging"
 
 
 

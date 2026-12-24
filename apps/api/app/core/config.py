@@ -33,6 +33,11 @@ class Settings(BaseSettings):
     GEMINI_COMPANY_ANALYSIS_API_KEY: str = ""
     COMPANY_ANALYSIS_GEMINI_API_KEY: str = ""
 
+    # Dedicated Gemini Assistant Credential Pool (Phase 2 - Isolated from Task Routing Map)
+    GEMINI_ASSISTANT_API_KEY_1: str = ""
+    GEMINI_ASSISTANT_API_KEY_2: str = ""
+    GEMINI_ASSISTANT_API_KEY_3: str = ""
+
     GEMINI_MODEL: str = "gemini-3.5-flash-lite"
     GEMINI_EMBEDDING_MODEL: str = "text-embedding-004"
 
@@ -49,6 +54,9 @@ class Settings(BaseSettings):
 
     # AI Hub AES-256-GCM Master Encryption Secret (Phase 1/4)
     AI_ENCRYPTION_SECRET: str = "jobfinder-master-encryption-secret-key-32bytes!"
+
+    # Phase 3 Action Vault Dedicated HMAC-SHA256 Ticket Signing Secret (Isolated from OAuth and JWT keys)
+    TICKET_SIGNING_SECRET: str = ""
 
     # Dedicated Google Third-Party Connections OAuth Secrets & Client IDs
     OAUTH_ENCRYPTION_SECRET: str = ""

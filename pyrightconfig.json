@@ -1,0 +1,8 @@
+{
+  "venvPath": "apps/api",
+  "venv": ".venv",
+  "extraPaths": [
+    "apps/api",
+    "apps/api/.venv/lib/python3.14/site-packages"
+  ]
+}

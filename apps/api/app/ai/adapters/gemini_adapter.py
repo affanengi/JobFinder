@@ -157,9 +157,9 @@ class GeminiAdapter(BaseProviderAdapter):
                 quota_metric=q_metric,
             )
 
-        if isinstance(error, genai_errors.ClientError):
+        if isinstance(error, (genai_errors.ClientError, genai_errors.APIError)):
             code = getattr(error, "code", None) or getattr(error, "status_code", None)
-            if code == 401 or "401" in err_str or "unauthenticated" in err_str:
+            if code == 401 or "401" in err_str or "unauthenticated" in err_str or "api_key_invalid" in err_str:
                 return AIAuthenticationError(
                     f"Invalid API Key for model {model}: {safe_msg}", model=model, status_code=401
                 )

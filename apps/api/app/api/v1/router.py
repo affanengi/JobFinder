@@ -3,6 +3,7 @@ from fastapi import APIRouter
 from app.api.v1.ai_settings import router as ai_settings_router
 from app.api.v1.application_qa import router as application_qa_router
 from app.api.v1.applications import router as applications_router
+from app.api.v1.assistant import router as assistant_router
 from app.api.v1.companies import router as companies_router
 from app.api.v1.connections import router as connections_router
 from app.api.v1.cover_letters import router as cover_letters_router
@@ -41,5 +42,6 @@ api_router.include_router(application_qa_router)
 api_router.include_router(ai_settings_router)
 api_router.include_router(gmail_oauth_router)
 api_router.include_router(connections_router)
+api_router.include_router(assistant_router)
 
 

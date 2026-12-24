@@ -33,7 +33,7 @@ router = APIRouter()
 
 
 @router.get("", response_model=list[ApplicationRecordDTO])
-async def list_applications(
+def list_applications(
     status: Optional[ApplicationStage] = None,
     user_id: str = Depends(get_authenticated_user_id),
 ):
@@ -55,7 +55,7 @@ async def create_application(
 
 
 @router.get("/{app_id}", response_model=ApplicationRecordDTO)
-async def get_application(
+def get_application(
     app_id: str,
     user_id: str = Depends(get_authenticated_user_id),
 ):

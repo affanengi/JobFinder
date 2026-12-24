@@ -7,9 +7,11 @@ import {
   createUserWithEmailAndPassword, 
   fbSignOut, 
   onAuthStateChanged, 
+  onIdTokenChanged,
   User 
 } from '../lib/firebase';
 import { abortAllRequests } from '../lib/api';
+import { queryClient } from '../lib/queryClient';
 
 interface AuthContextType {
   user: User | null;
@@ -34,7 +36,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode; initialUser?: U
       setLoading(false);
       return;
     }
-    const unsubscribe = onAuthStateChanged(auth, async (currentUser) => {
+    const unsubscribeAuth = onAuthStateChanged(auth, async (currentUser) => {
       setUser(currentUser);
       if (currentUser) {
         try {
@@ -50,7 +52,36 @@ export const AuthProvider: React.FC<{ children: React.ReactNode; initialUser?: U
       setLoading(false);
     });
 
-    return () => unsubscribe();
+    // Also listen to token changes (silent background refreshes across tabs)
+    const unsubscribeToken = onIdTokenChanged(auth, async (currentUser) => {
+      if (currentUser) {
+        try {
+          const idToken = await currentUser.getIdToken();
+          setToken(idToken);
+        } catch {
+          // Keep existing token on transient refresh failure
+        }
+      }
+    });
+
+    // Proactive refresh on tab focus / wake from sleep
+    const handleVisibilityChange = async () => {
+      if (document.visibilityState === 'visible' && auth.currentUser) {
+        try {
+          const idToken = await auth.currentUser.getIdToken();
+          setToken(idToken);
+        } catch (e) {
+          console.warn('Visibility wake-up token refresh check failed:', e);
+        }
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    return () => {
+      unsubscribeAuth();
+      unsubscribeToken();
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
   }, [initialUser]);
 
   const loginWithGoogle = async () => {
@@ -85,7 +116,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode; initialUser?: U
       // 1. Immediately abort all in-flight API requests to prevent stale responses from overwriting state
       abortAllRequests();
 
-      // 2. Clear sensitive in-memory auth state
+      // 2. Clear sensitive in-memory auth state and wipe all user React Query cache
+      queryClient.clear();
       setUser(null);
       setToken(null);
 

@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
-import { Search, LogIn, LogOut, User as UserIcon } from 'lucide-react';
+import { Search, LogIn, LogOut, User as UserIcon, Sparkles } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useSync } from '../../context/SyncContext';
 import { AuthModal } from '../auth/AuthModal';
 import { LogoutConfirmModal } from '../auth/LogoutConfirmModal';
 import { SyncStatusBadge } from '../common/SyncStatusBadge';
+import { FloatingAssistantWindow, useAssistantChat } from '../assistant';
 
 interface TopHeaderProps {
   pageTitle: string;
@@ -17,6 +18,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({ pageTitle, pageSubtitle })
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [isLogoutModalOpen, setIsLogoutModalOpen] = useState(false);
 
+  const assistantChat = useAssistantChat();
   const isDegraded = !isOnline || syncStatus === 'DEGRADED';
 
   return (
@@ -32,6 +34,26 @@ export const TopHeader: React.FC<TopHeaderProps> = ({ pageTitle, pageSubtitle })
             <Search className="w-3.5 h-3.5 text-[#A3A3A3]" />
             <span>Quick search (Cmd+K)</span>
           </div>
+
+          {/* JobFinder AI Floating Assistant Trigger */}
+          <button
+            type="button"
+            onClick={assistantChat.toggleOpen}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+              assistantChat.isOpen && !assistantChat.isMinimized
+                ? 'bg-white text-black shadow-sm ring-1 ring-white'
+                : 'bg-[#1F1F1F] text-white border border-white/20 hover:bg-[#262626] hover:border-white/40'
+            }`}
+            title="Toggle JobFinder AI Copilot (Cmd+J)"
+            aria-expanded={assistantChat.isOpen && !assistantChat.isMinimized}
+            aria-label="JobFinder AI Copilot"
+          >
+            <Sparkles className={`w-3.5 h-3.5 ${assistantChat.isOpen && !assistantChat.isMinimized ? 'text-black' : 'text-emerald-400'}`} />
+            <span>JobFinder AI</span>
+            <kbd className="hidden lg:inline-block px-1.5 py-0.2 text-[10px] bg-black/40 border border-white/10 rounded text-neutral-300 font-mono">
+              ⌘J
+            </kbd>
+          </button>
 
           {/* Firebase Auth & Cloud Sync Status */}
           {user ? (
@@ -85,6 +107,9 @@ export const TopHeader: React.FC<TopHeaderProps> = ({ pageTitle, pageSubtitle })
           )}
         </div>
       </header>
+
+      {/* Floating Movable Assistant Window */}
+      <FloatingAssistantWindow chatState={assistantChat} />
 
       <AuthModal isOpen={isAuthModalOpen} onClose={() => setIsAuthModalOpen(false)} />
       <LogoutConfirmModal

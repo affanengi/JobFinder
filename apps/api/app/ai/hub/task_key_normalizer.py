@@ -31,6 +31,9 @@ TASK_KEY_CANONICAL_MAP: dict[str, str] = {
     "reply_intent_classification": AITaskType.REPLY_INTENT_CLASSIFICATION.value,
     "reply_classification": AITaskType.REPLY_INTENT_CLASSIFICATION.value,
     "reply_intent": AITaskType.REPLY_INTENT_CLASSIFICATION.value,
+    "assistant_chat": AITaskType.ASSISTANT_CHAT.value,
+    "assistant": AITaskType.ASSISTANT_CHAT.value,
+    "action_staging": AITaskType.ACTION_STAGING.value,
 }
 
 

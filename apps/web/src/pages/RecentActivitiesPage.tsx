@@ -15,8 +15,10 @@ import {
   Copy,
   Check,
   HelpCircle,
+  Sparkles,
 } from 'lucide-react';
 import { fetchWithAuth } from '../lib/api';
+import { queryClient } from '../lib/queryClient';
 import { Modal } from '../components/ui/Modal';
 import { useAuth } from '../context/AuthContext';
 import { AuthRequiredEmptyState } from '../components/common/AuthRequiredEmptyState';
@@ -85,6 +87,8 @@ interface CredentialApiItem {
 
 const TASK_OPTIONS = [
   { value: '', label: 'All Tasks' },
+  { value: 'assistant_chat', label: 'JobFinder AI Assistant' },
+  { value: 'action_staging', label: 'Action Intent Staging' },
   { value: 'resume_tailoring', label: 'Resume Tailoring' },
   { value: 'cover_letter_gen', label: 'Cover Letter Generation' },
   { value: 'dual_artifact_gen', label: 'Dual Artifact Generation' },
@@ -141,14 +145,21 @@ export const RecentActivitiesPage: React.FC = () => {
     setTimeout(() => setCopiedId(null), 2000);
   };
 
-  // Load credentials once to map friendly names
+  // Load credentials once to map friendly names (cached via queryClient)
   useEffect(() => {
     if (!user) {
       setCredentials([]);
       return;
     }
-    fetchWithAuth('/api/v1/ai/credentials')
-      .then((res) => (res.ok ? res.json() : []))
+    queryClient
+      .fetchQuery({
+        queryKey: ['ai-credentials', user.uid],
+        queryFn: () =>
+          fetchWithAuth('/api/v1/ai/credentials')
+            .then((res) => (res.ok ? res.json() : []))
+            .catch(() => []),
+        staleTime: 15 * 60 * 1000,
+      })
       .then((data: CredentialApiItem[]) => {
         if (Array.isArray(data)) {
           setCredentials(
@@ -286,6 +297,10 @@ export const RecentActivitiesPage: React.FC = () => {
 
   const getCredentialName = (credId: string) => {
     if (!credId) return 'Unrecorded Credential';
+    if (credId === 'server_gemini_assistant_api_key_1' || credId === 'gemini_assistant_api_key_1') return 'JobFinder AI (Key 1)';
+    if (credId === 'server_gemini_assistant_api_key_2' || credId === 'gemini_assistant_api_key_2') return 'JobFinder AI (Key 2)';
+    if (credId === 'server_gemini_assistant_api_key_3' || credId === 'gemini_assistant_api_key_3') return 'JobFinder AI (Key 3)';
+    if (credId.includes('assistant')) return 'JobFinder AI Copilot';
     const match = credentials.find((c) => c.id === credId);
     if (match) return match.friendlyName;
     if (credId.startsWith('server_')) return 'Default Server Key';
@@ -627,9 +642,46 @@ export const RecentActivitiesPage: React.FC = () => {
         </div>
       </div>
 
-      {/* Filter Ribbon */}
+      {/* Scope Toggle & Filter Ribbon */}
       <div className="flex flex-wrap items-center justify-between gap-3 bg-surface-subtle/60 p-3 rounded-xl border border-border">
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-3">
+          {/* Activity Scope Toggle Tabs */}
+          <div className="inline-flex items-center p-1 bg-[#121212] border border-border rounded-lg gap-1">
+            <button
+              type="button"
+              onClick={() => {
+                if (selectedTask === 'assistant_chat') {
+                  setSelectedTask('');
+                }
+              }}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-all cursor-pointer ${
+                selectedTask !== 'assistant_chat'
+                  ? 'bg-surface text-white border border-border/80 shadow-xs'
+                  : 'text-primary-secondary hover:text-white border border-transparent'
+              }`}
+            >
+              <Activity className="w-3.5 h-3.5 text-sky-400" />
+              All Activities
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedTask('assistant_chat');
+              }}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-all cursor-pointer ${
+                selectedTask === 'assistant_chat'
+                  ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/40 shadow-xs'
+                  : 'text-primary-secondary hover:text-emerald-300 border border-transparent'
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
+              JobFinder AI
+            </button>
+          </div>
+
+          <div className="h-5 w-px bg-border/80 hidden sm:block" />
+
+          {/* Filters */}
           <div className="flex items-center gap-1.5 text-xs text-primary-secondary font-medium">
             <Filter className="w-3.5 h-3.5" />
             Filters:
@@ -745,7 +797,14 @@ export const RecentActivitiesPage: React.FC = () => {
 
                         {/* Task */}
                         <td className="py-3 px-3 font-medium text-white whitespace-nowrap">
-                          {item.task}
+                          {item.task === 'assistant_chat' ? (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-mono bg-emerald-500/10 text-emerald-300 border border-emerald-500/20">
+                              <Sparkles className="w-3 h-3 text-emerald-400" />
+                              JobFinder AI
+                            </span>
+                          ) : (
+                            item.task
+                          )}
                         </td>
 
                         {/* Operation ID (Correlated batch) */}

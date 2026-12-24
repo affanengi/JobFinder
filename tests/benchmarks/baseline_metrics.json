@@ -1,0 +1,71 @@
+{
+  "/api/v1/profile": {
+    "p50_ms": 3.88,
+    "p95_ms": 130.25,
+    "avg_ms": 16.48,
+    "min_ms": 3.02,
+    "max_ms": 130.25,
+    "iterations": 10
+  },
+  "/api/v1/recommendations": {
+    "p50_ms": 97.61,
+    "p95_ms": 893.21,
+    "avg_ms": 176.12,
+    "min_ms": 85.21,
+    "max_ms": 893.21,
+    "iterations": 10
+  },
+  "/api/v1/applications": {
+    "p50_ms": 111.38,
+    "p95_ms": 185.88,
+    "avg_ms": 119.21,
+    "min_ms": 98.94,
+    "max_ms": 185.88,
+    "iterations": 10
+  },
+  "/api/v1/resumes": {
+    "p50_ms": 143.49,
+    "p95_ms": 172.14,
+    "avg_ms": 141.09,
+    "min_ms": 113.59,
+    "max_ms": 172.14,
+    "iterations": 10
+  },
+  "/api/v1/companies": {
+    "p50_ms": 249.28,
+    "p95_ms": 355.08,
+    "avg_ms": 255.95,
+    "min_ms": 226.85,
+    "max_ms": 355.08,
+    "iterations": 10
+  },
+  "/api/v1/ai/credentials": {
+    "p50_ms": 73.39,
+    "p95_ms": 107.31,
+    "avg_ms": 76.23,
+    "min_ms": 63.2,
+    "max_ms": 107.31,
+    "iterations": 10
+  },
+  "/api/v1/ai/health": {
+    "p50_ms": 72.47,
+    "p95_ms": 184.21,
+    "avg_ms": 87.65,
+    "min_ms": 60.96,
+    "max_ms": 184.21,
+    "iterations": 10
+  },
+  "/api/v1/ai/settings": {
+    "p50_ms": 64.46,
+    "p95_ms": 81.31,
+    "avg_ms": 66.83,
+    "min_ms": 55.35,
+    "max_ms": 81.31,
+    "iterations": 10
+  },
+  "dashboard_sequential_burst": {
+    "p50_ms": 737.52,
+    "p95_ms": 882.52,
+    "avg_ms": 760.03
+  }
+}

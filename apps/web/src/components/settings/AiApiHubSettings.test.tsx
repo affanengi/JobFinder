@@ -728,5 +728,58 @@ describe('AiApiHubSettings - Forensic Audit & Refinement Suite', () => {
       expect.objectContaining({ method: 'POST' })
     )
   })
+
+  it('toggles scope to JobFinder AI and shows 0 keys and dedicated empty state', async () => {
+    renderHub()
+
+    await waitFor(() => {
+      expect(screen.getByTestId('scope-tab-general')).toBeDefined()
+      expect(screen.getByTestId('scope-tab-assistant')).toBeDefined()
+    })
+
+    // Click JobFinder AI scope tab
+    fireEvent.click(screen.getByTestId('scope-tab-assistant'))
+
+    // In JobFinder AI scope, all providers have 0 keys initially
+    expect(screen.getAllByText('0 keys').length).toBeGreaterThanOrEqual(1)
+    expect(screen.getByText(/No dedicated Google Gemini credentials configured for JobFinder AI/i)).toBeDefined()
+
+    // Task roadmap should render single JobFinder AI node
+    expect(screen.getByTestId('jobfinder-ai-node')).toBeDefined()
+  })
+
+  it('submits a new credential with category: assistant when in JobFinder AI scope', async () => {
+    renderHub()
+
+    await waitFor(() => {
+      expect(screen.getByTestId('scope-tab-assistant')).toBeDefined()
+    })
+
+    // Switch to JobFinder AI
+    fireEvent.click(screen.getByTestId('scope-tab-assistant'))
+
+    // Click Add Gemini Credential
+    const addBtns = screen.getAllByRole('button', { name: /Add Gemini Credential/i })
+    fireEvent.click(addBtns[0])
+
+    expect(screen.getByText('Add Gemini Credential for JobFinder AI')).toBeDefined()
+
+    // Fill API key and submit
+    const keyInput = screen.getByPlaceholderText(/Enter provider API key/i)
+    fireEvent.change(keyInput, { target: { value: 'AIzaSyAssistantDedicatedKey123' } })
+
+    const saveBtn = screen.getByRole('button', { name: /Save Credential/i })
+    fireEvent.click(saveBtn)
+
+    await waitFor(() => {
+      expect(fetchWithAuth).toHaveBeenCalledWith(
+        '/api/v1/ai/credentials',
+        expect.objectContaining({
+          method: 'POST',
+          body: expect.stringContaining('"category":"assistant"'),
+        })
+      )
+    })
+  })
 })
 

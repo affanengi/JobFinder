@@ -1,6 +1,7 @@
 """Recommendations and Opportunity Scoring Endpoints with persistent saved/applied job tracking."""
 
 import logging
+import anyio
 
 from fastapi import APIRouter, Depends, Header, HTTPException, status
 
@@ -34,14 +35,14 @@ async def get_recommended_opportunities(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Header X-User-Id does not match authenticated user.",
             )
-        profile = profile_service.get_profile(user_id=user_id)
-        user_statuses = user_job_repo.get_user_job_statuses(user_id=user_id)
+        profile = await anyio.to_thread.run_sync(profile_service.get_profile, user_id)
+        user_statuses = await anyio.to_thread.run_sync(user_job_repo.get_user_job_statuses, user_id)
     else:
         profile = None
         user_statuses = {}
 
-    active_jobs = job_service.list_jobs()
-    ranked = matching_engine.rank_all_opportunities(active_jobs, profile=profile)
+    active_jobs = await anyio.to_thread.run_sync(job_service.list_jobs)
+    ranked = await anyio.to_thread.run_sync(matching_engine.rank_all_opportunities, active_jobs, profile)
 
     if user_statuses:
         for job in ranked:

@@ -33,6 +33,7 @@ class CredentialCreateRequest(BaseModel):
     projectScope: ProjectScopeDTO | None = None
     costTier: CredentialTier = CredentialTier.FREE_TIER
     enabled: bool = True
+    category: str = Field(default="general", max_length=50, description="Credential scope category ('general' or 'assistant')")
 
 
 class CredentialUpdateRequest(BaseModel):
@@ -46,6 +47,7 @@ class CredentialUpdateRequest(BaseModel):
     projectScope: ProjectScopeDTO | None = None
     costTier: CredentialTier | None = None
     enabled: bool | None = None
+    category: str | None = Field(default=None, max_length=50)
 
 
 class CredentialStatusUpdateRequest(BaseModel):
@@ -69,6 +71,7 @@ class CredentialResponse(BaseModel):
     projectScope: ProjectScopeDTO
     costTier: CredentialTier
     enabled: bool
+    category: str = "general"
     createdAt: str
     updatedAt: str
 

@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import threading
 
 from typing import cast
 
@@ -37,32 +38,37 @@ class JobService:
         self.manual = ManualSourceManager()
         self.normalizer = job_normalization_service
         self.repo = job_repo
+        self._lock = threading.Lock()
         self._jobs: dict[str, CanonicalJob] = {}
         self._initialized_from_db: bool = False
 
     def list_jobs(self, force_refresh: bool = False) -> list[CanonicalJob]:
         """Return all active canonical jobs sorted by creation time."""
-        if not self._initialized_from_db or force_refresh:
-            db_jobs = self.repo.list_all(limit=500)
-            for j in db_jobs:
-                self._jobs[j.id] = j
-            self._initialized_from_db = True
+        with self._lock:
+            if not self._initialized_from_db or force_refresh:
+                db_jobs = self.repo.list_all(limit=500)
+                for j in db_jobs:
+                    self._jobs[j.id] = j
+                self._initialized_from_db = True
 
-        return sorted(self._jobs.values(), key=lambda j: j.createdAt, reverse=True)
+            return sorted(self._jobs.values(), key=lambda j: j.createdAt, reverse=True)
 
     def get_job(self, job_id: str) -> CanonicalJob | None:
         """Get a specific canonical job by ID."""
-        if job_id in self._jobs:
-            return self._jobs[job_id]
+        with self._lock:
+            if job_id in self._jobs:
+                return self._jobs[job_id]
         db_job = self.repo.get_by_id(job_id)
         if db_job:
-            self._jobs[db_job.id] = db_job
+            with self._lock:
+                self._jobs[db_job.id] = db_job
             return db_job
         return None
 
     def save_job(self, job: CanonicalJob) -> CanonicalJob:
         """Store or update a canonical job in memory and Firestore."""
-        self._jobs[job.id] = job
+        with self._lock:
+            self._jobs[job.id] = job
         self.repo.save(job)
         return job
 

@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
+import { queryClient } from '../lib/queryClient';
 import {
   Sparkles,
   ShieldCheck,
@@ -100,10 +101,15 @@ export function DashboardPage({
     setLoading(true);
     try {
       if (!user) {
-        // Guest mode: ONLY fetch public / optional-auth recommendations
-        const recsRes = await fetchWithAuth('/api/v1/recommendations')
-          .then((r) => (r.ok ? r.json() : []))
-          .catch(() => []);
+        // Guest mode: ONLY fetch public / optional-auth recommendations via queryClient
+        const recsRes = await queryClient.fetchQuery({
+          queryKey: ['recommendations', 'guest', 'all', 'all'],
+          queryFn: () =>
+            fetchWithAuth('/api/v1/recommendations')
+              .then((r) => (r.ok ? r.json() : []))
+              .catch(() => []),
+          staleTime: 5 * 60 * 1000,
+        });
 
         setProfile(null);
         setApplications([]);
@@ -123,7 +129,7 @@ export function DashboardPage({
         return;
       }
 
-      // Authenticated mode: fetch profile, recommendations, applications, and toolkit telemetry
+      // Authenticated mode: fetch profile, recommendations, applications, and toolkit telemetry via queryClient
       const [
         profileRes,
         recsRes,
@@ -133,13 +139,48 @@ export function DashboardPage({
         aiCredsRes,
         aiHealthRes,
       ] = await Promise.all([
-        fetchWithAuth('/api/v1/profile').then((r) => (r.ok ? r.json() : null)).catch(() => null),
-        fetchWithAuth('/api/v1/recommendations').then((r) => (r.ok ? r.json() : [])).catch(() => []),
-        fetchWithAuth('/api/v1/applications').then((r) => (r.ok ? r.json() : [])).catch(() => []),
-        fetchWithAuth('/api/v1/resumes').then((r) => (r.ok ? r.json() : [])).catch(() => []),
-        fetchWithAuth('/api/v1/scanner/reports').then((r) => (r.ok ? r.json() : [])).catch(() => []),
-        fetchWithAuth('/api/v1/ai/credentials').then((r) => (r.ok ? r.json() : [])).catch(() => []),
-        fetchWithAuth('/api/v1/ai/health').then((r) => (r.ok ? r.json() : null)).catch(() => null),
+        queryClient.fetchQuery({
+          queryKey: ['profile', user.uid],
+          queryFn: () =>
+            fetchWithAuth('/api/v1/profile').then((r) => (r.ok ? r.json() : null)).catch(() => null),
+          staleTime: 10 * 60 * 1000,
+        }),
+        queryClient.fetchQuery({
+          queryKey: ['recommendations', user.uid, 'all', 'all'],
+          queryFn: () =>
+            fetchWithAuth('/api/v1/recommendations').then((r) => (r.ok ? r.json() : [])).catch(() => []),
+          staleTime: 5 * 60 * 1000,
+        }),
+        queryClient.fetchQuery({
+          queryKey: ['applications', user.uid],
+          queryFn: () =>
+            fetchWithAuth('/api/v1/applications').then((r) => (r.ok ? r.json() : [])).catch(() => []),
+          staleTime: 2 * 60 * 1000,
+        }),
+        queryClient.fetchQuery({
+          queryKey: ['resumes', user.uid],
+          queryFn: () =>
+            fetchWithAuth('/api/v1/resumes').then((r) => (r.ok ? r.json() : [])).catch(() => []),
+          staleTime: 10 * 60 * 1000,
+        }),
+        queryClient.fetchQuery({
+          queryKey: ['scanner-reports', user.uid],
+          queryFn: () =>
+            fetchWithAuth('/api/v1/scanner/reports').then((r) => (r.ok ? r.json() : [])).catch(() => []),
+          staleTime: 10 * 60 * 1000,
+        }),
+        queryClient.fetchQuery({
+          queryKey: ['ai-credentials', user.uid],
+          queryFn: () =>
+            fetchWithAuth('/api/v1/ai/credentials').then((r) => (r.ok ? r.json() : [])).catch(() => []),
+          staleTime: 15 * 60 * 1000,
+        }),
+        queryClient.fetchQuery({
+          queryKey: ['ai-health', user.uid],
+          queryFn: () =>
+            fetchWithAuth('/api/v1/ai/health').then((r) => (r.ok ? r.json() : null)).catch(() => null),
+          staleTime: 60 * 1000,
+        }),
       ]);
 
       if (profileRes) {

@@ -1,6 +1,8 @@
 """Profile Management and Truth Verification Service with Cloud Firestore persistence."""
 
 import logging
+import threading
+import time
 from datetime import UTC, datetime
 
 from app.db.repositories.profile_repo import profile_repo
@@ -33,7 +35,16 @@ class ProfileService:
     def __init__(self):
         self.repo = profile_repo
         self._profiles: dict[str, Profile] = {}
+        self._profile_cache: dict[str, tuple[Profile, float]] = {}  # user_id -> (Profile, expire_timestamp)
+        self._cache_lock = threading.Lock()
+        self._cache_ttl = 30.0  # 30 seconds TTL
+        self._max_cache_size = 500
         self._init_default_profile()
+
+    def _invalidate_cache(self, user_id: str):
+        """Immediately evict user profile from bounded LRU TTL cache."""
+        with self._cache_lock:
+            self._profile_cache.pop(user_id, None)
 
     def _init_default_profile(self, user_id: str = "user_default") -> Profile:
         default_profile = Profile(
@@ -432,19 +443,40 @@ class ProfileService:
 
     def get_profile(self, user_id: str = "user_default") -> Profile:
         """Get the current verified profile from Firestore or memory cache (pure read)."""
+        now = time.time()
+        with self._cache_lock:
+            cached = self._profile_cache.get(user_id)
+            if cached:
+                profile_obj, expires_at = cached
+                if now < expires_at:
+                    return profile_obj
+                else:
+                    self._profile_cache.pop(user_id, None)
+
         # 1. Check Firestore first (authoritative persistent source of truth)
         db_profile = self.repo.get_by_user_id(user_id)
         if db_profile:
             self._profiles[user_id] = db_profile
+            with self._cache_lock:
+                if len(self._profile_cache) >= self._max_cache_size:
+                    oldest_key = min(self._profile_cache, key=lambda k: self._profile_cache[k][1])
+                    self._profile_cache.pop(oldest_key, None)
+                self._profile_cache[user_id] = (db_profile, now + self._cache_ttl)
             return db_profile
 
         # 2. Check in-memory cache if Firestore has no document or is unavailable
         if user_id in self._profiles:
-            return self._profiles[user_id]
+            res = self._profiles[user_id]
+            with self._cache_lock:
+                self._profile_cache[user_id] = (res, now + self._cache_ttl)
+            return res
 
         # 3. If user_id is user_default or the primary developer user ID, initialize default profile
         if user_id in ("user_default", "Sf0isG4mUuXwTQTWWwG1Wf4aIM82"):
-            return self._init_default_profile(user_id=user_id)
+            res = self._init_default_profile(user_id=user_id)
+            with self._cache_lock:
+                self._profile_cache[user_id] = (res, now + self._cache_ttl)
+            return res
 
         # 4. Create new user profile for multi-user system with clean blank facts (no hardcoded fallbacks)
         new_profile = Profile(
@@ -463,6 +495,8 @@ class ProfileService:
         )
         self._profiles[user_id] = new_profile
         self.repo.save(new_profile)
+        with self._cache_lock:
+            self._profile_cache[user_id] = (new_profile, now + self._cache_ttl)
         return new_profile
 
     def sync_verified_profile(self, user_id: str) -> tuple[Profile, bool]:
@@ -473,6 +507,7 @@ class ProfileService:
         if has_changed:
             self.repo.save(updated_profile)
             self._profiles[user_id] = updated_profile
+            self._invalidate_cache(user_id)
         return updated_profile, has_changed
 
     def update_profile(self, profile: Profile) -> Profile:
@@ -481,6 +516,7 @@ class ProfileService:
         profile.updatedAt = datetime.now(UTC).isoformat()
         self._profiles[profile.userId] = profile
         self.repo.save(profile)
+        self._invalidate_cache(profile.userId)
         return profile
 
     def get_autofill_profile(self, user_id: str) -> AutofillProfile:
@@ -634,6 +670,7 @@ class ProfileService:
 
         # Persist to Firestore
         self.repo.save(current_profile)
+        self._invalidate_cache(user_id)
 
         logger.info(
             f"Merged approved facts for {user_id}. Profile now has {len(current_profile.skills)} skills, {len(current_profile.projects)} projects. Version is {current_profile.profileVersion}."

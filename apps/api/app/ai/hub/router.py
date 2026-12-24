@@ -160,6 +160,24 @@ TASK_REQUIREMENTS_MAP: dict[AITaskType, TaskRequirements] = {
         minimum_context_window=8000,
         schema_required=True,
     ),
+    AITaskType.ASSISTANT_CHAT: TaskRequirements(
+        task=AITaskType.ASSISTANT_CHAT,
+        required_capabilities={
+            ModelCapability.LONG_CONTEXT,
+            ModelCapability.HIGH_REASONING,
+        },
+        minimum_context_window=16000,
+        schema_required=False,
+    ),
+    AITaskType.ACTION_STAGING: TaskRequirements(
+        task=AITaskType.ACTION_STAGING,
+        required_capabilities={
+            ModelCapability.STRUCTURED_OUTPUT,
+            ModelCapability.HIGH_REASONING,
+        },
+        minimum_context_window=16000,
+        schema_required=True,
+    ),
 }
 
 

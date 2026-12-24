@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react'
 import { fetchWithAuth } from '../../lib/api'
+import { queryClient } from '../../lib/queryClient'
 import { useAuth } from '../../context/AuthContext'
 import { useSync } from '../../context/SyncContext'
 import { AuthModal } from '../auth/AuthModal'
@@ -24,6 +25,7 @@ import {
   XCircle,
   Info,
   Pencil,
+  Sparkles,
 } from 'lucide-react'
 
 export interface CredentialItem {
@@ -37,6 +39,7 @@ export interface CredentialItem {
   healthStatus: 'HEALTHY' | 'COOLDOWN' | 'QUOTA_EXHAUSTED' | 'INVALID_KEY' | 'DEGRADED'
   isActive: boolean
   createdAt: string
+  category?: 'general' | 'assistant' | string
 }
 
 export interface ProbeResult {
@@ -121,6 +124,7 @@ interface CredentialApiResponse {
   }
   costTier?: 'FREE_TIER' | 'PAID_TIER'
   enabled: boolean
+  category?: string
   createdAt: string
 }
 
@@ -161,6 +165,8 @@ export const AiApiHubSettings: React.FC = () => {
   }>({ isOpen: false })
   // Navigation / provider tab state
   const [selectedProviderTab, setSelectedProviderTab] = useState<'gemini' | 'openrouter' | 'groq'>('gemini')
+  // Hub Scope: 'general' (shared background tasks) vs 'assistant' (JobFinder AI Copilot)
+  const [aiHubScope, setAiHubScope] = useState<'general' | 'assistant'>('general')
 
   // Core settings state
   const [costPolicy, setCostPolicy] = useState<'FREE_ONLY' | 'FREE_PREFERRED' | 'ANY_CONFIGURED'>('FREE_ONLY')
@@ -244,6 +250,7 @@ export const AiApiHubSettings: React.FC = () => {
             costTier: c.costTier || 'FREE_TIER',
             healthStatus: 'HEALTHY',
             isActive: c.enabled,
+            category: c.category || 'general',
             createdAt: c.createdAt,
           }))
           setCredentials(mapped)
@@ -425,6 +432,8 @@ export const AiApiHubSettings: React.FC = () => {
         throw new Error('Server returned error')
       }
       recordPersistenceSuccess('AI Credential Status')
+      queryClient.invalidateQueries({ queryKey: ['ai-credentials'] })
+      queryClient.invalidateQueries({ queryKey: ['ai-health'] })
       await refreshHealth()
     } catch (err) {
       console.error('Failed to toggle status on server:', err)
@@ -455,6 +464,8 @@ export const AiApiHubSettings: React.FC = () => {
       if (res.ok) {
         setCredentials((prev) => prev.filter((c) => c.id !== credId))
         recordPersistenceSuccess('AI Credential Deletion')
+        queryClient.invalidateQueries({ queryKey: ['ai-credentials'] })
+        queryClient.invalidateQueries({ queryKey: ['ai-health'] })
         await refreshHealth()
       } else {
         const err = await res.json()
@@ -679,6 +690,7 @@ export const AiApiHubSettings: React.FC = () => {
         costTier: updated.costTier || 'FREE_TIER',
         healthStatus: editingCred.healthStatus,
         isActive: updated.enabled,
+        category: updated.category || editingCred.category || 'general',
         createdAt: updated.createdAt,
       }
 
@@ -718,6 +730,7 @@ export const AiApiHubSettings: React.FC = () => {
       friendlyName: formFriendlyName.trim() || `${formProvider.toUpperCase()} Key`,
       apiKey: formApiKey.trim(),
       costTier: formCostTier,
+      category: aiHubScope,
       projectScope:
         formProvider === 'gemini' && formProjectScope.trim()
           ? {
@@ -754,6 +767,7 @@ export const AiApiHubSettings: React.FC = () => {
         costTier: saved.costTier || 'FREE_TIER',
         healthStatus: 'HEALTHY',
         isActive: saved.enabled,
+        category: saved.category || aiHubScope,
         createdAt: saved.createdAt,
       }
 
@@ -763,6 +777,8 @@ export const AiApiHubSettings: React.FC = () => {
       setFormApiKey('')
       setFormProjectScope('')
       recordPersistenceSuccess('AI Credential Creation')
+      queryClient.invalidateQueries({ queryKey: ['ai-credentials'] })
+      queryClient.invalidateQueries({ queryKey: ['ai-health'] })
       await refreshHealth()
     } catch (err) {
       console.error('Error adding credential:', err)
@@ -773,16 +789,20 @@ export const AiApiHubSettings: React.FC = () => {
     }
   }
 
-  // Filtered views and metrics
+  // Filtered views and metrics by scope: 'general' vs 'assistant'
+  const displayedCredentials = React.useMemo(() => {
+    return credentials.filter((c) => (c.category || 'general') === aiHubScope)
+  }, [credentials, aiHubScope])
+
   const activeMeta = PROVIDERS_META.find((p) => p.id === selectedProviderTab)!
-  const providerCreds = credentials.filter((c) => c.provider === selectedProviderTab)
+  const providerCreds = displayedCredentials.filter((c) => c.provider === selectedProviderTab)
 
   const configuredProvidersCount = ['gemini', 'openrouter', 'groq'].filter((p) =>
-    credentials.some((c) => c.provider === p)
+    displayedCredentials.some((c) => c.provider === p)
   ).length
 
   const getProviderStatusBadge = (providerId: 'gemini' | 'openrouter' | 'groq') => {
-    const creds = credentials.filter((c) => c.provider === providerId)
+    const creds = displayedCredentials.filter((c) => c.provider === providerId)
     if (creds.length === 0) {
       return {
         label: 'Not configured',
@@ -937,22 +957,74 @@ export const AiApiHubSettings: React.FC = () => {
           </div>
         )}
 
+        {/* SCOPE TOGGLE BAR: GENERAL AI TASKS vs JOBFINDER AI */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-surface p-2.5 rounded-xl border border-border shadow-sm">
+          <div className="flex items-center gap-1.5 p-1 bg-surface-subtle border border-border/80 rounded-lg">
+            <button
+              type="button"
+              data-testid="scope-tab-general"
+              onClick={() => setAiHubScope('general')}
+              className={`flex items-center gap-2 px-3.5 py-1.5 text-xs font-semibold rounded-md transition-all cursor-pointer ${
+                aiHubScope === 'general'
+                  ? 'bg-zinc-800 text-white shadow border border-zinc-700'
+                  : 'text-primary-secondary hover:text-white hover:bg-surface/60'
+              }`}
+            >
+              <Layers className="w-3.5 h-3.5 text-emerald-400" />
+              <span>General AI Tasks</span>
+            </button>
+            <button
+              type="button"
+              data-testid="scope-tab-assistant"
+              onClick={() => setAiHubScope('assistant')}
+              className={`flex items-center gap-2 px-3.5 py-1.5 text-xs font-semibold rounded-md transition-all cursor-pointer ${
+                aiHubScope === 'assistant'
+                  ? 'bg-zinc-800 text-emerald-300 shadow border border-emerald-500/40'
+                  : 'text-primary-secondary hover:text-white hover:bg-surface/60'
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
+              <span>JobFinder AI</span>
+              <span className="text-[9px] font-bold uppercase px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                Copilot
+              </span>
+            </button>
+          </div>
+          <div className="text-[11px] text-primary-secondary px-2 flex items-center gap-1.5">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
+            <span>
+              {aiHubScope === 'general'
+                ? 'Shared credentials & routing for ATS, parsing, and background tasks.'
+                : 'Dedicated credentials & 3-tier fallback routing for JobFinder AI Copilot.'}
+            </span>
+          </div>
+        </div>
+
         {/* AREA A: PROVIDERS & CREDENTIALS */}
           <div className="bg-surface rounded-xl border border-border p-5 space-y-4 shadow-sm">
-            <div className="border-b border-border pb-3">
-              <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                <Key className="w-4 h-4 text-emerald-400" />
-                AI Providers &amp; Credentials
-              </h3>
-              <p className="text-xs text-primary-secondary mt-0.5">
-                Configure your API keys per provider. Credentials belong to your private account pool.
-              </p>
+            <div className="border-b border-border pb-3 flex items-start justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                  <Key className="w-4 h-4 text-emerald-400" />
+                  {aiHubScope === 'assistant' ? 'JobFinder AI Dedicated Credentials' : 'AI Providers & Credentials'}
+                </h3>
+                <p className="text-xs text-primary-secondary mt-0.5">
+                  {aiHubScope === 'assistant'
+                    ? 'Configure dedicated API keys exclusively used by JobFinder AI. Zero keys configured will fall back to server pool.'
+                    : 'Configure your API keys per provider. Credentials belong to your private account pool.'}
+                </p>
+              </div>
+              {aiHubScope === 'assistant' && (
+                <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/30 text-emerald-300">
+                  Dedicated Scope
+                </span>
+              )}
             </div>
 
             {/* Top-Level Provider Tabs */}
             <div className="flex flex-wrap gap-2">
               {PROVIDERS_META.map((p) => {
-                const count = credentials.filter((c) => c.provider === p.id).length
+                const count = displayedCredentials.filter((c) => c.provider === p.id).length
                 const isSelected = selectedProviderTab === p.id
 
                 return (
@@ -1018,9 +1090,15 @@ export const AiApiHubSettings: React.FC = () => {
                   <Key className="w-5 h-5 text-emerald-400/80" />
                 </div>
                 <div>
-                  <h4 className="text-sm font-semibold text-white">No {activeMeta.name} credentials configured</h4>
+                  <h4 className="text-sm font-semibold text-white">
+                    {aiHubScope === 'assistant'
+                      ? `No dedicated ${activeMeta.name} credentials configured for JobFinder AI`
+                      : `No ${activeMeta.name} credentials configured`}
+                  </h4>
                   <p className="text-xs text-primary-secondary mt-1 max-w-md mx-auto">
-                    Add a {activeMeta.shortName} API key to enable {activeMeta.shortName} models for your JobFinder AI tasks.
+                    {aiHubScope === 'assistant'
+                      ? `Add a dedicated ${activeMeta.shortName} API key to isolate and power JobFinder AI Assistant turns.`
+                      : `Add a ${activeMeta.shortName} API key to enable ${activeMeta.shortName} models for your JobFinder AI tasks.`}
                   </p>
                 </div>
                 <button
@@ -1160,8 +1238,9 @@ export const AiApiHubSettings: React.FC = () => {
 
           {/* AREA B: TASK ROUTING — VISUAL ROUTING MAP 2.0 (INTERACTIVE N8N-STYLE EDITOR) */}
           <TaskRoutingMapEditor
+            scope={aiHubScope}
             taskRouting={taskRouting}
-            credentials={credentials}
+            credentials={displayedCredentials}
             costPolicy={costPolicy}
             onSaveRoute={async (taskKey, targetId) => {
               await handleTaskRoutingChange(taskKey, targetId)
@@ -1643,10 +1722,21 @@ export const AiApiHubSettings: React.FC = () => {
         title={
           <div className="flex items-center gap-2">
             <Key className="w-4 h-4 text-emerald-400" />
-            <span>Add {activeMeta.shortName} Credential</span>
+            <span>
+              Add {activeMeta.shortName} Credential{aiHubScope === 'assistant' ? ' for JobFinder AI' : ''}
+            </span>
+            {aiHubScope === 'assistant' && (
+              <span className="text-[10px] font-bold uppercase px-1.5 py-0.2 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                Copilot
+              </span>
+            )}
           </div>
         }
-        description="Register a new provider API key to your encrypted personal vault."
+        description={
+          aiHubScope === 'assistant'
+            ? `Register a dedicated ${activeMeta.shortName} key isolated exclusively for JobFinder AI Copilot.`
+            : 'Register a new provider API key to your encrypted personal vault.'
+        }
         footer={
           <>
             <button
@@ -1676,10 +1766,15 @@ export const AiApiHubSettings: React.FC = () => {
             {/* Read-Only Provider Indicator (No redundant dropdown selection) */}
             <div>
               <label className="block text-xs font-semibold text-white mb-1">Adding credential for</label>
-              <div className="flex items-center gap-2 px-3 py-2 bg-surface-subtle border border-border rounded-lg text-xs">
-                <span className="w-2 h-2 rounded-full bg-emerald-400" />
-                <span className="font-semibold text-white">{activeMeta.name}</span>
-                <span className="text-[10px] text-primary-secondary">({activeMeta.shortName} API)</span>
+              <div className="flex items-center justify-between gap-2 px-3 py-2 bg-surface-subtle border border-border rounded-lg text-xs">
+                <div className="flex items-center gap-2">
+                  <span className="w-2 h-2 rounded-full bg-emerald-400" />
+                  <span className="font-semibold text-white">{activeMeta.name}</span>
+                  <span className="text-[10px] text-primary-secondary">({activeMeta.shortName} API)</span>
+                </div>
+                <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#181818] border border-border text-primary-secondary">
+                  Scope: {aiHubScope === 'assistant' ? 'JobFinder AI (Copilot)' : 'General Tasks'}
+                </span>
               </div>
             </div>
 

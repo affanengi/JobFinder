@@ -5,6 +5,32 @@
 import { auth } from './firebase';
 
 const activeAbortControllers = new Set<AbortController>();
+let refreshPromise: Promise<string | null> | null = null;
+
+/**
+ * Mutex-protected single-flight token refresh to prevent parallel refresh storms.
+ */
+export async function getFreshToken(): Promise<string | null> {
+  const currentUser = auth?.currentUser;
+  if (!currentUser) return null;
+  if (!refreshPromise) {
+    refreshPromise = (async () => {
+      try {
+        return await currentUser.getIdToken(true);
+      } catch (err) {
+        console.warn('Silent token refresh failed:', err);
+        return null;
+      } finally {
+        refreshPromise = null;
+      }
+    })();
+  }
+  return refreshPromise;
+}
+
+export interface FetchWithAuthOptions extends RequestInit {
+  _retryCount?: number;
+}
 
 /**
  * Aborts all active in-flight fetchWithAuth requests and clears the controller registry.
@@ -21,7 +47,7 @@ export function abortAllRequests(): void {
   activeAbortControllers.clear();
 }
 
-export async function fetchWithAuth(url: string, options: RequestInit = {}): Promise<Response> {
+export async function fetchWithAuth(url: string, options: FetchWithAuthOptions = {}): Promise<Response> {
   // Await Firebase initial auth resolution if available
   if (typeof auth?.authStateReady === 'function') {
     try {
@@ -62,11 +88,39 @@ export async function fetchWithAuth(url: string, options: RequestInit = {}): Pro
   }
 
   try {
-    return await fetch(url, {
+    const res = await fetch(url, {
       ...options,
       headers,
       signal: controller.signal,
     });
+
+    // Check if response is 401 and eligible for token refresh retry
+    if (res.status === 401 && (options._retryCount || 0) === 0 && currentUser) {
+      const errCode = res.headers.get('X-Error-Code') || '';
+      const wwwAuth = res.headers.get('WWW-Authenticate') || '';
+      const isExpired =
+        errCode === 'TOKEN_EXPIRED' ||
+        wwwAuth.toLowerCase().includes('token_expired') ||
+        wwwAuth.toLowerCase().includes('token expired');
+
+      if (isExpired) {
+        const freshToken = await getFreshToken();
+        if (freshToken) {
+          const retryHeaders = new Headers(options.headers || {});
+          if (currentUser.uid) {
+            retryHeaders.set('X-User-Id', currentUser.uid);
+          }
+          retryHeaders.set('Authorization', `Bearer ${freshToken}`);
+          return await fetchWithAuth(url, {
+            ...options,
+            headers: retryHeaders,
+            _retryCount: 1,
+          });
+        }
+      }
+    }
+
+    return res;
   } finally {
     activeAbortControllers.delete(controller);
   }

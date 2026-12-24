@@ -25,6 +25,7 @@ import {
 import { AddJobModal, CanonicalJobDTO } from '../components/recommendations/AddJobModal';
 import { ThemeDropdown } from '../components/common/ThemeDropdown';
 import { fetchWithAuth } from '../lib/api';
+import { queryClient } from '../lib/queryClient';
 import { useAuth } from '../context/AuthContext';
 import { useSync } from '../context/SyncContext';
 import { AuthModal } from '../components/auth/AuthModal';
@@ -91,17 +92,41 @@ interface OpportunitiesPageProps {
 export const OpportunitiesPage: React.FC<OpportunitiesPageProps> = ({ onCountChange }) => {
   const { user } = useAuth();
   const { recordPersistenceSuccess, recordPersistenceFailure } = useSync();
+
+  const getInitialHashState = () => {
+    try {
+      const hash = window.location.hash || '';
+      if (hash.includes('?')) {
+        const params = new URLSearchParams(hash.split('?')[1]);
+        const subtab = params.get('subtab');
+        const mode = params.get('mode');
+        const cat = params.get('category');
+        return {
+          subtab: (subtab === 'saved' || subtab === 'applied' || subtab === 'archived' || subtab === 'recommended')
+            ? (subtab as 'recommended' | 'saved' | 'applied' | 'archived')
+            : 'recommended',
+          mode: mode || 'all',
+          cat: cat || 'all',
+        };
+      }
+    } catch {
+      // fallback
+    }
+    return { subtab: 'recommended' as const, mode: 'all', cat: 'all' };
+  };
+
+  const initialHash = getInitialHashState();
   const [authModalConfig, setAuthModalConfig] = useState<{
     isOpen: boolean;
     title?: string;
     subtitle?: string;
   }>({ isOpen: false });
   const [opportunities, setOpportunities] = useState<ScoredOpportunityDTO[]>([]);
-  const [activeSubTab, setActiveSubTab] = useState<'recommended' | 'saved' | 'applied' | 'archived'>('recommended');
+  const [activeSubTab, setActiveSubTab] = useState<'recommended' | 'saved' | 'applied' | 'archived'>(initialHash.subtab);
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedWorkMode, setSelectedWorkMode] = useState<string>('all');
-  const [selectedCategory, setSelectedCategory] = useState<string>('all');
+  const [selectedWorkMode, setSelectedWorkMode] = useState<string>(initialHash.mode);
+  const [selectedCategory, setSelectedCategory] = useState<string>(initialHash.cat);
   const [selectedScoreFilter, setSelectedScoreFilter] = useState<string>('all');
   
   const [isLoading, setIsLoading] = useState(true);
@@ -119,6 +144,27 @@ export const OpportunitiesPage: React.FC<OpportunitiesPageProps> = ({ onCountCha
   const [selectedDetailsJob, setSelectedDetailsJob] = useState<ScoredOpportunityDTO | null>(null);
   const [detailsInitialTab, setDetailsInitialTab] = useState<'overview' | 'requirements' | 'legitimacy'>('overview');
 
+  // Sync state to URL hash
+  useEffect(() => {
+    try {
+      const currentHash = window.location.hash || '';
+      const baseHash = currentHash.split('?')[0] || '#/opportunities';
+      const params = new URLSearchParams();
+      if (activeSubTab !== 'recommended') params.set('subtab', activeSubTab);
+      if (selectedWorkMode !== 'all') params.set('mode', selectedWorkMode);
+      if (selectedCategory !== 'all') params.set('category', selectedCategory);
+
+      const queryStr = params.toString();
+      if (queryStr) {
+        window.history.replaceState(null, '', `${baseHash}?${queryStr}`);
+      } else if (currentHash.includes('?')) {
+        window.history.replaceState(null, '', baseHash);
+      }
+    } catch {
+      // safe fallback
+    }
+  }, [activeSubTab, selectedWorkMode, selectedCategory]);
+
   const showToast = (msg: string) => {
     setToastMessage(msg);
     setTimeout(() => setToastMessage(null), 3500);
@@ -127,17 +173,23 @@ export const OpportunitiesPage: React.FC<OpportunitiesPageProps> = ({ onCountCha
   const fetchRecommendations = async () => {
     setIsLoading(true);
     try {
-      const res = await fetchWithAuth('/api/v1/recommendations');
-      if (res.ok) {
-        const data: ScoredOpportunityDTO[] = await res.json();
-        const mapped = data.map((item) => ({
-          ...item,
-          status: item.status || 'recommended',
-        }));
-        setOpportunities(mapped);
-        if (onCountChange) {
-          onCountChange(mapped.filter((o) => o.status === 'recommended').length);
-        }
+      const data = await queryClient.fetchQuery({
+        queryKey: ['recommendations', user?.uid || 'guest', 'all', 'all'],
+        queryFn: async () => {
+          const res = await fetchWithAuth('/api/v1/recommendations');
+          if (!res.ok) return [];
+          return (await res.json()) as ScoredOpportunityDTO[];
+        },
+        staleTime: 5 * 60 * 1000,
+      });
+
+      const mapped = data.map((item) => ({
+        ...item,
+        status: item.status || 'recommended',
+      }));
+      setOpportunities(mapped);
+      if (onCountChange) {
+        onCountChange(mapped.filter((o) => o.status === 'recommended').length);
       }
     } catch (err) {
       console.error('Failed to load recommended opportunities:', err);
@@ -225,6 +277,7 @@ export const OpportunitiesPage: React.FC<OpportunitiesPageProps> = ({ onCountCha
       }
 
       recordPersistenceSuccess(`Opportunity ${newStatus}`);
+      queryClient.invalidateQueries({ queryKey: ['recommendations'] });
       if (newStatus === 'saved') {
         showToast('Saved opportunity to Cloud Firestore!');
       } else if (newStatus === 'archived') {

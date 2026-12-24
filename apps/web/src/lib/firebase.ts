@@ -11,6 +11,7 @@ import {
   createUserWithEmailAndPassword, 
   signOut as fbSignOut,
   onAuthStateChanged,
+  onIdTokenChanged,
   User 
 } from 'firebase/auth';
 import { getFirestore } from 'firebase/firestore';
@@ -35,5 +36,6 @@ export {
   createUserWithEmailAndPassword,
   fbSignOut,
   onAuthStateChanged,
+  onIdTokenChanged,
 };
 export type { User };

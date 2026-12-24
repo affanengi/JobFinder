@@ -234,7 +234,7 @@ async def get_resume_for_job(
 
 
 @router.get("", response_model=list[TailoredResumeDTO])
-async def list_resumes(
+def list_resumes(
     user_id: str = Depends(get_authenticated_user_id),
     x_user_id: str | None = Header(default=None, alias="X-User-Id"),
 ) -> list[TailoredResumeDTO]:

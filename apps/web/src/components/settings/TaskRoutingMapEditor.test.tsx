@@ -553,6 +553,84 @@ describe('TaskRoutingMapEditor Component', () => {
     expect(screen.getByText('AQ.Ab8...cmKQ')).toBeDefined()
     expect(screen.queryByText('AQ.Ab8MockCompanyAnalysisKey1234567890cmKQ')).toBeNull()
   })
+
+  it('renders JobFinder AI single source node with 3 color-coded priority tiers when scope="assistant"', () => {
+    render(
+      <TaskRoutingMapEditor
+        scope="assistant"
+        taskRouting={{}}
+        credentials={mockCredentials}
+        costPolicy="FREE_ONLY"
+        onSaveRoute={vi.fn()}
+        onRemoveRoute={vi.fn()}
+      />
+    )
+
+    // Should render single JobFinder AI node
+    expect(screen.getByTestId('jobfinder-ai-node')).toBeDefined()
+    expect(screen.getByText('JobFinder AI')).toBeDefined()
+    expect(screen.getByText('Autonomous Career Copilot')).toBeDefined()
+
+    // Should render all 3 priority rows
+    expect(screen.getByTestId('assistant-priority-row-1')).toBeDefined()
+    expect(screen.getByTestId('assistant-priority-row-2')).toBeDefined()
+    expect(screen.getByTestId('assistant-priority-row-3')).toBeDefined()
+    expect(screen.getByText('1st Choice')).toBeDefined()
+    expect(screen.getByText('2nd Choice')).toBeDefined()
+    expect(screen.getByText('3rd Choice')).toBeDefined()
+
+    // General tasks should NOT be rendered in assistant mode
+    expect(screen.queryByText('Resume Tailoring')).toBeNull()
+    expect(screen.queryByText('Cover Letter Generation')).toBeNull()
+  })
+
+  it('routes JobFinder AI 1st preference to a provider handle and mirrors to assistant_chat', async () => {
+    const handleSave = vi.fn().mockResolvedValue(undefined)
+    render(
+      <TaskRoutingMapEditor
+        scope="assistant"
+        taskRouting={{}}
+        credentials={mockCredentials}
+        costPolicy="FREE_ONLY"
+        onSaveRoute={handleSave}
+        onRemoveRoute={vi.fn()}
+      />
+    )
+
+    // Click 1st Choice handle
+    const firstPrefHandle = screen.getByTitle('Drag or click to route 1st Preference (Primary)')
+    fireEvent.click(firstPrefHandle)
+
+    // Click Google Gemini provider handle
+    const geminiHandle = screen.getByTitle('Route to Google Gemini (Provider-level preference)')
+    fireEvent.click(geminiHandle)
+
+    await waitFor(() => {
+      expect(handleSave).toHaveBeenCalledWith('assistant_chat_pref_1', 'gemini')
+      expect(handleSave).toHaveBeenCalledWith('assistant_chat', 'gemini')
+    })
+  })
+
+  it('renders color-coded route edges for 1st, 2nd, and 3rd choices when configured', () => {
+    render(
+      <TaskRoutingMapEditor
+        scope="assistant"
+        taskRouting={{
+          assistant_chat_pref_1: 'gemini',
+          assistant_chat_pref_2: 'openrouter',
+          assistant_chat_pref_3: 'groq',
+        }}
+        credentials={mockCredentials}
+        costPolicy="FREE_ONLY"
+        onSaveRoute={vi.fn()}
+        onRemoveRoute={vi.fn()}
+      />
+    )
+
+    expect(screen.getByTestId('route-edge-assistant_chat_pref_1')).toBeDefined()
+    expect(screen.getByTestId('route-edge-assistant_chat_pref_2')).toBeDefined()
+    expect(screen.getByTestId('route-edge-assistant_chat_pref_3')).toBeDefined()
+  })
 })
 
 

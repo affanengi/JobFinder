@@ -16,7 +16,7 @@ resume_parser_service = ResumeParserService()
 
 
 @router.get("", response_model=Profile)
-async def get_profile(
+def get_profile(
     user_id: str = Depends(get_authenticated_user_id),
     x_user_id: str | None = Header(default=None, alias="X-User-Id"),
 ):
@@ -61,7 +61,7 @@ async def update_profile(
 
 
 @router.get("/autofill", response_model=AutofillProfile)
-async def get_autofill_profile(
+def get_autofill_profile(
     user_id: str = Depends(get_authenticated_user_id),
     x_user_id: str | None = Header(default=None, alias="X-User-Id"),
 ):
