@@ -9,7 +9,6 @@ from app.db.repositories.profile_repo import profile_repo
 from app.schemas.profile import (
     ApproveCandidateFactsRequest,
     AutofillProfile,
-    CourseCertificationFact,
     EducationEntry,
     EducationFact,
     ExperienceFact,

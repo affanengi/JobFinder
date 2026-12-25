@@ -6,7 +6,6 @@ import anyio
 from fastapi import Header, HTTPException, status
 from firebase_admin import auth as firebase_auth
 
-from app.core.config import settings
 
 logger = logging.getLogger("jobFinder.core.auth")
 

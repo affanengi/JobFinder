@@ -19,7 +19,7 @@ import shutil
 import tempfile
 from typing import Any, AsyncGenerator
 
-from playwright.async_api import Browser, BrowserContext, Frame, Locator, Page, async_playwright
+from playwright.async_api import Frame, Locator, Page, async_playwright
 
 from app.schemas.application import ApplicationRecordDTO
 from app.schemas.autofill import (
@@ -29,15 +29,12 @@ from app.schemas.autofill import (
     AutofillEventDTO,
     AutofillSessionDTO,
     AutofillStatusEnum,
-    FieldSafetyCategory,
 )
 from app.schemas.profile import Profile
 from app.services.reportlab_renderer import reportlab_renderer
 from app.services.ats_form_discovery import (
     ApplicationStateDetector,
-    ApplyCtaCandidate,
     ApplyCtaDetector,
-    DiscoveryConfig,
     FormReadinessResult,
     FormRootContext,
     FormRootDetector,

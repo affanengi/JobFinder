@@ -15,14 +15,13 @@ import logging
 import re
 import uuid
 from datetime import UTC, datetime
-from typing import Any, Optional
+from typing import Any
 
 from app.db.repositories.job_analysis_repo import job_analysis_repo
 from app.schemas.job_analysis import (
     ApplicationProfileSnapshot,
     JobAnalysisResult,
     JobRequirementItem,
-    MatchLevel,
     ProfileJobMatchResult,
     RequirementMatchEvidence,
 )

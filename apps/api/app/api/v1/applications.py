@@ -1,6 +1,5 @@
 from fastapi.responses import StreamingResponse
 from app.schemas.autofill import (
-    AutofillEventDTO,
     AutofillSessionDTO,
     AutofillStartResponse,
     ConfirmSubmissionRequest,
@@ -14,7 +13,6 @@ from typing import Optional
 import anyio
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from app.core.auth import get_authenticated_user_id
-from app.core.config import settings
 from app.db.repositories.application_repo import application_repo
 from app.schemas.application import (
     AddInterviewRoundRequest,

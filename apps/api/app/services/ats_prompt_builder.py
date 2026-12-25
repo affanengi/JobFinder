@@ -5,7 +5,6 @@ job requirement mappings, section-level evidence, contextual keywords, and groun
 Maintains strict separation between AI contextual assessment and deterministic schema validation.
 """
 
-from typing import Any
 
 
 class AtsPromptBuilder:

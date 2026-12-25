@@ -9,7 +9,6 @@ Adheres strictly to Phase 2 requirements:
 
 import logging
 import re
-import uuid
 from typing import Optional
 
 from pydantic import BaseModel, Field
@@ -22,9 +21,6 @@ from app.schemas.job import CanonicalJob
 from app.schemas.job_analysis import (
     JobAnalysisResult,
     JobRequirementItem,
-    JobRequirementType,
-    RequirementCategory,
-    RequirementImportance,
 )
 from app.services.taxonomy.technical_taxonomy import extract_technical_entities
 

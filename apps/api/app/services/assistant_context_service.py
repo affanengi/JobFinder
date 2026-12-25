@@ -9,7 +9,7 @@ Enforces:
 import json
 import logging
 import re
-from typing import Any, Optional
+from typing import Any
 
 from app.schemas.assistant import ContextChipData
 from app.db.repositories.profile_repo import profile_repo

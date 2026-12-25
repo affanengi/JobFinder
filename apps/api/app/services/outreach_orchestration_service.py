@@ -14,7 +14,6 @@ from typing import Optional
 from app.ai.gemini import GeminiProvider
 from app.db.repositories.opportunity_contact_repo import opportunity_contact_repo
 from app.db.repositories.outreach_repo import OutreachRepository, outreach_repo
-from app.schemas.opportunity_contact import DiscoveredContact
 from app.schemas.outreach import (
     AIGeneratedOutreach,
     OutreachMessage,

@@ -33,11 +33,9 @@ from app.schemas.outreach import (
     ThreadTimelineResponse,
 )
 from app.schemas.opportunity_contact import (
-    ContactDiscoveryResponse,
     ContactDismissRequest,
     ContactReviewRequest,
     DiscoverContactsRequest,
-    DiscoveredContact,
 )
 from app.schemas.job_analysis import (
     ApplicationProfileSnapshot,
@@ -523,7 +521,6 @@ async def send_job_outreach_message(
 ):
     """Dispatch an explicitly approved outreach message for a job via authorized Gmail account."""
     from app.services.gmail_sending_service import (
-        AmbiguousSendError,
         DuplicateSendError,
         GmailNotConnectedError,
         IneligibleRecipientError,

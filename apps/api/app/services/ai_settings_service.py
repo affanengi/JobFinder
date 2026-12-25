@@ -465,7 +465,6 @@ class AISettingsService:
             valid_cred_ids = {c["credentialId"] for c in user_creds}
             valid_providers = {"gemini", "openrouter", "groq"}
 
-            from app.ai.hub.task_key_normalizer import normalize_task_key
 
             for task_k, target_v in request.taskRouting.items():
                 if not target_v or target_v.strip().lower() in ("auto", "none", ""):

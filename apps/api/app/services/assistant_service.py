@@ -12,7 +12,6 @@ Enforces:
 
 import asyncio
 from collections.abc import AsyncIterator, Awaitable
-from datetime import UTC, datetime
 import json
 import logging
 import re
@@ -32,7 +31,6 @@ from app.schemas.assistant import (
     ToolCallExecutionDTO,
 )
 from app.ai.tools.career_read_tools import (
-    CAREER_READ_TOOLS,
     execute_career_read_tool,
 )
 from app.db.repositories.assistant_conversation_repo import (

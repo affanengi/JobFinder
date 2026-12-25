@@ -20,13 +20,10 @@ from app.schemas.action_intent import (
     ActionIntentDocument,
     ActionStatus,
     ApprovalTicketDocument,
-    is_valid_action_transition,
 )
 from app.services.ticket_signer_service import (
     DEFAULT_TICKET_TTL_SECONDS,
-    TicketExpiredError,
     TicketSignerError,
-    TicketTamperedError,
     ticket_signer_service,
 )
 

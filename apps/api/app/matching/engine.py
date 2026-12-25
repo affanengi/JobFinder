@@ -7,7 +7,6 @@ from app.matching.hard_filters import HardFilterService, hard_filter_service
 from app.schemas.job import CanonicalJob
 from app.schemas.matching import MatchTier, ScoredJobOpportunity
 from app.schemas.profile import Profile
-from app.services.profile_service import profile_service
 
 logger = logging.getLogger("jobFinder.matching")
 

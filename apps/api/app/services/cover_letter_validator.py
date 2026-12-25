@@ -10,7 +10,6 @@ Enforces strict truth boundaries:
 
 import logging
 import re
-from typing import Any
 
 from app.schemas.cover_letter import CoverLetterContent, CoverLetterValidationResult
 from app.schemas.profile import Profile

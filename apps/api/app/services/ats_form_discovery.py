@@ -18,7 +18,7 @@ import asyncio
 from dataclasses import dataclass, field
 import logging
 import re
-from typing import Any, Literal
+from typing import Any
 from playwright.async_api import Frame, Locator, Page
 
 logger = logging.getLogger("jobFinder.services.form_discovery")

@@ -38,14 +38,12 @@ from app.schemas.scanner import (
     BulkAiBulletRewriteRequest,
     BulkAiBulletRewriteResponse,
     CategoryScore,
-    ChecklistItem,
     KeywordMatrix,
     SavedScanReportDTO,
     SaveScanReportRequest,
     ScanMetadata,
     ScanProvenanceMetadata,
     ScanTailoredRequest,
-    TruthLockAuditReport,
 )
 from app.services.ats_evidence_auditor import ats_evidence_auditor
 from app.services.ats_prompt_builder import AtsPromptBuilder

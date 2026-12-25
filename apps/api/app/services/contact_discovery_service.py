@@ -13,22 +13,16 @@ Enforces:
 
 import logging
 import re
-import uuid
 from datetime import UTC, datetime
 from typing import Optional
 
-from app.core.config import settings
 from app.db.repositories.company_intelligence_repo import company_intelligence_repo
 from app.db.repositories.opportunity_contact_repo import (
     OpportunityContactRepository,
     opportunity_contact_repo,
 )
-from app.schemas.job import CanonicalJob
 from app.schemas.opportunity_contact import (
-    ChannelPurpose,
     ContactDiscoveryResponse,
-    ContactSearchLink,
-    ContactType,
     ContactabilityStatus,
     DiscoveredContact,
     EmailEvidenceClassification,
@@ -49,11 +43,9 @@ from app.utils.contact_identity import (
     categorize_role_title,
     check_signal_divergence,
     compute_deterministic_contact_id,
-    extract_linkedin_vanity_slug,
     generate_ambiguity_discriminant_id,
     generate_candidate_identity_keys,
     normalize_company_key,
-    normalize_email_address,
 )
 from app.utils.dns_verifier import MX_DISCLAIMER, verify_domain_mx
 

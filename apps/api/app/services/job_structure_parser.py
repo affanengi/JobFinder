@@ -4,7 +4,6 @@ import copy
 import html
 import logging
 import re
-from typing import Literal
 
 import lxml.html
 

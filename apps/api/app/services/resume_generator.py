@@ -14,7 +14,6 @@ from app.db.repositories.resume_repo import resume_repo
 from app.schemas.application_artifacts import (
     GenerateArtifactsResponse,
     GenerationMode,
-    UnifiedApplicationArtifacts,
 )
 from app.schemas.cover_letter import (
     CoverLetterContent,
@@ -369,7 +368,6 @@ class ResumeGeneratorService:
         """Generate tailored StructuredResumeContent and validate deterministically."""
         from app.services.job_analysis_service import job_analysis_service
         from app.services.profile_job_matching_service import profile_job_matcher
-        from app.services.ats_evidence_auditor import ats_evidence_auditor
 
         # Phase 2: Compute job analysis, deterministic match, and application snapshot
         job_analysis = await job_analysis_service.analyze_job(job=job, user_id=profile.userId)

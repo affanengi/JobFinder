@@ -55,12 +55,22 @@ ignore = [
     "E402",  # module level import not at top
     "E741",  # ambiguous variable name (e.g. l in comprehension)
     "E701",  # multiple statements on one line
-    "F401",  # unused imports in test suites and exports
-    "F841",  # unused local variables in test mocks
     "W291",  # trailing whitespace
     "W292",  # no newline at end of file
     "W293",  # blank line contains whitespace
 ]
+
+[tool.ruff.lint.per-file-ignores]
+# Test suites and operator runbook scripts retain pre-existing unused imports/locals.
+"tests/**" = ["F401", "F841"]
+"scripts/**" = ["F401"]
+# Intentional compatibility re-exports (imported by api/v1/scanner.py and tests).
+"app/schemas/scanner.py" = ["F401"]
+# Fenced paused Phase 4-6 / OAuth / outreach-sender modules (untouched in Wave D).
+"app/api/v1/gmail_oauth.py" = ["F401"]
+"app/services/reply_tracking_service.py" = ["F401", "F841"]
+"app/services/google_oauth_service.py" = ["F401"]
+"app/services/gmail_sending_service.py" = ["F401"]
 
 [tool.ruff.format]
 quote-style = "double"

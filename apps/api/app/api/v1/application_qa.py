@@ -1,7 +1,6 @@
 """FastAPI Router for ATS Custom Question Co-Pilot & Autofill Bridge."""
 
 import logging
-from typing import Optional
 import anyio
 from fastapi import APIRouter, Depends, HTTPException, status
 

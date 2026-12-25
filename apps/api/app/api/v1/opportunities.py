@@ -449,7 +449,6 @@ async def send_outreach_message(
 ):
     """Dispatch an explicitly approved outreach message via authorized Gmail account."""
     from app.services.gmail_sending_service import (
-        AmbiguousSendError,
         DuplicateSendError,
         GmailNotConnectedError,
         IneligibleRecipientError,

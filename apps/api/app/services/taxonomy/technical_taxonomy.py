@@ -6,7 +6,7 @@ weak phrasing detection, and metric extraction.
 
 from __future__ import annotations
 import re
-from typing import Dict, List, Set, Any, Optional, Tuple
+from typing import Dict, List, Set, Any, Optional
 
 TAXONOMY_VERSION = "1.0.0"
 

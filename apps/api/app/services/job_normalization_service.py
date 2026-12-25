@@ -14,7 +14,6 @@ from app.schemas.job import (
     CompensationRange,
     EmploymentType,
     JobCategory,
-    JobDescriptionBlock,
     SeniorityLevel,
     WorkMode,
 )

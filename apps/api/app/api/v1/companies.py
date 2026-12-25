@@ -1,6 +1,5 @@
 import asyncio
 import logging
-import re
 import uuid
 from typing import Optional
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
@@ -21,7 +20,6 @@ from app.schemas.company import (
 from app.services.bulk_company_orchestrator import bulk_company_orchestrator
 from app.services.company_identity_service import (
     CANONICAL_COMPANIES,
-    is_same_company,
     normalize_company as canonical_normalize_company,
 )
 from app.services.job_service import job_service

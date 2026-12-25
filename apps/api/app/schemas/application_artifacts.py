@@ -1,7 +1,7 @@
 """Unified Application Artifacts schemas for multi-document generation."""
 
 from typing import Literal
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 from app.schemas.cover_letter import CoverLetterContent, CoverLetterTone, TailoredCoverLetterDTO
 from app.schemas.resume import StructuredResumeContent, TailoredResumeDTO

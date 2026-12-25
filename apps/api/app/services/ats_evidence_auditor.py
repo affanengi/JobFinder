@@ -16,14 +16,11 @@ Evaluates 5 distinct states:
 import logging
 import re
 from datetime import UTC, datetime
-from typing import Any
 
 from app.schemas.ats_analysis import (
     AtsAnalysisResult,
     EvidenceAuditFinding,
     EvidenceViolationSeverity,
-    GroundedRewriteProposalItem,
-    JobRequirementAnalysisItem,
     RequirementMatchStatus,
     RewriteValidationStatus,
     TruthLockAuditReport,

@@ -10,9 +10,8 @@ Provides deterministic, sub-second ATS scoring across 4 pillars:
 from __future__ import annotations
 import io
 import re
-import uuid
 import logging
-from typing import Dict, List, Any, Optional, Tuple, Literal, Union
+from typing import Dict, List, Any, Optional, Literal, Union
 from pydantic import BaseModel
 
 import pypdf
@@ -42,9 +41,7 @@ from app.services.taxonomy.technical_taxonomy import (
     extract_technical_entities,
     match_keywords_against_job,
     audit_bullet_text,
-    TAXONOMY_VERSION,
-    CANONICAL_LOOKUP,
-    ACTION_VERBS
+    TAXONOMY_VERSION
 )
 from app.ai.gemini import GeminiProvider
 
