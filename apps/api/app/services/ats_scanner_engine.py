@@ -1234,9 +1234,6 @@ CRITICAL ANTI-FABRICATION & TRUTH RULES:
             set_b_items: List[OptimizedBulletItem] = []
             all_valid = True
 
-            input_ids = [b.id for b in bullets]
-            input_map = {b.id: b for b in bullets}
-
             # Map and validate Set A
             raw_a_map = {item.bullet_id: item for item in output.set_a}
             for b in bullets:

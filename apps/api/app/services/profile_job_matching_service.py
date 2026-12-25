@@ -250,7 +250,6 @@ class ProfileJobMatchingService:
                         )
 
         # --- EVALUATE WEAK / SOFT MATCH ---
-        soft_overlap = [k for k in keywords_norm if len(k) > 4 and k in req_norm]
         if req.type == "skill_soft" or any(w in req_norm for w in ["communication", "collaboration", "adaptability", "team"]):
             return RequirementMatchEvidence(
                 requirementId=req.id,

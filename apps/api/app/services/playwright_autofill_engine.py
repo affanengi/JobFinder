@@ -1359,10 +1359,31 @@ class PlaywrightAutofillEngine:
             if not value:
                 return False
             try:
-                # Check for submission button safeguard
-                tag = await locator.evaluate("el => el.tagName.toLowerCase()")
-                el_type = await locator.evaluate("el => el.getAttribute('type') || ''")
-                if el_type.lower() == "submit" or tag in ("button", "submit"):
+                # Check for submission button safeguard (defense-in-depth)
+                el_meta = await locator.evaluate("""el => ({
+                    tag: (el.tagName || '').toLowerCase(),
+                    type: (el.getAttribute('type') || '').toLowerCase(),
+                    role: (el.getAttribute('role') || '').toLowerCase(),
+                    label: [
+                        el.getAttribute('aria-label') || '',
+                        el.getAttribute('value') || '',
+                        el.getAttribute('name') || '',
+                        el.getAttribute('id') || '',
+                        (el.textContent || '').slice(0, 80)
+                    ].join(' ')
+                })""")
+                tag = el_meta["tag"]
+                el_type = el_meta["type"]
+                role = el_meta["role"]
+                if el_type == "submit" or tag in ("button", "submit"):
+                    return False
+                is_action_control = (
+                    el_type in ("button", "image", "reset", "submit")
+                    or role == "button"
+                    or tag in ("button", "a", "submit")
+                )
+                if is_action_control and forbidden_regex.search(el_meta["label"]):
+                    logger.warning(f"Blocked autofill on forbidden action control for {field_name}")
                     return False
 
                 await locator.scroll_into_view_if_needed(timeout=3000)
@@ -1413,23 +1434,31 @@ class PlaywrightAutofillEngine:
                 await safe_fill_input(em_loc.first, "email", safe_facts.get("email", ""))
 
             # Country Code Dropdown (Greenhouse react-select #country)
-            target_country_code = safe_facts.get("phone_country_code", "+91")
+            raw_cc = (safe_facts.get("phone_country_code") or "+91").strip()
+            cc_digits = re.sub(r"\D", "", raw_cc) or "91"
+            target_country_code = f"+{cc_digits}"
+            cc_match_tokens = [target_country_code]
+            if target_country_code == "+91":
+                cc_match_tokens.append("India")
             try:
                 c_input = target.locator("input#country, input[name='country']")
                 if await c_input.count() > 0:
                     c_container = target.locator(".phone-input__country")
                     curr_c_text = await c_container.inner_text() if await c_container.count() > 0 else ""
-                    if "+91" not in curr_c_text and "India" not in curr_c_text:
+                    if not any(tok in curr_c_text for tok in cc_match_tokens):
                         await c_input.first.scroll_into_view_if_needed(timeout=3000)
                         await c_input.first.focus()
-                        await c_input.first.press_sequentially("+91", delay=40)
+                        await c_input.first.press_sequentially(target_country_code, delay=40)
                         await page.wait_for_timeout(300)
-                        india_opt = target.locator("div[id*='-option-']:has-text('+91'), div[id*='-option-']:has-text('India')")
-                        if await india_opt.count() == 0 and page != target:
-                            india_opt = page.locator("div[id*='-option-']:has-text('+91'), div[id*='-option-']:has-text('India')")
-                        if await india_opt.count() > 0:
-                            await india_opt.first.click()
-                            logger.info("Selected India (+91) in Greenhouse country dropdown")
+                        opt_selector = ", ".join(
+                            f"div[id*='-option-']:has-text('{tok}')" for tok in cc_match_tokens
+                        )
+                        cc_opt = target.locator(opt_selector)
+                        if await cc_opt.count() == 0 and page != target:
+                            cc_opt = page.locator(opt_selector)
+                        if await cc_opt.count() > 0:
+                            await cc_opt.first.click()
+                            logger.info(f"Selected {target_country_code} in Greenhouse country dropdown")
                         else:
                             await c_input.first.press("Enter")
                         await page.keyboard.press("Escape")
@@ -1437,11 +1466,11 @@ class PlaywrightAutofillEngine:
             except Exception as e:
                 logger.debug(f"Country dropdown interaction note: {e}")
 
-            # Phone (National digits only, strictly stripping duplicate +91 and any leading zero)
+            # Phone (National digits only, strictly stripping duplicate country code and any leading zero)
             ph_loc = target.locator("#phone, input[name='phone'], input[autocomplete='tel'], input[type='tel']")
             if await ph_loc.count() > 0:
                 raw_phone_val = safe_facts.get("phone_national") or safe_facts.get("phone", "")
-                phone_val = re.sub(r"^\+?91[\s\-]?", "", raw_phone_val).strip()
+                phone_val = re.sub(rf"^\+?{re.escape(cc_digits)}[\s\-]?", "", raw_phone_val).strip()
                 phone_val = re.sub(r"^0+", "", phone_val).strip()
                 await safe_fill_input(ph_loc.first, "phone", phone_val)
                 # Safeguard against library auto-formatting adding a leading zero

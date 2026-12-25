@@ -128,7 +128,6 @@ class BulkResearchJobRepository:
             return False
 
         now = datetime.now(UTC)
-        now_iso = now.isoformat()
 
         # Check if currently leased by someone else with active lease
         if job.workerId and job.workerId != worker_id and job.leaseExpiresAt:
