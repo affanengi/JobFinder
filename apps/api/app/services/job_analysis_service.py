@@ -58,7 +58,7 @@ class JobAnalysisService:
     @property
     def ai_provider(self) -> GeminiProvider:
         if self._provider is None:
-            key = settings.JOB_INGESTION_GEMINI_API_KEY or settings.GEMINI_API_KEY
+            key = settings.GEMINI_API_KEY or None
             self._provider = GeminiProvider(api_key=key)
         return self._provider
 
@@ -299,7 +299,11 @@ Return strictly valid JSON adhering to StructuredJobAnalysisOutput."""
             return job_analysis_repo.save_analysis(result)
 
         except Exception as e:
-            logger.error(f"AI job analysis failed for {job.id}: {e}. Falling back to deterministic extraction.")
+            logger.error(
+                f"AI job analysis failed for {job.id} ({type(e).__name__}): {e}. "
+                "Falling back to deterministic extraction.",
+                exc_info=True,
+            )
             fallback = self.deterministic_fallback_analysis(job)
             return job_analysis_repo.save_analysis(fallback)
 

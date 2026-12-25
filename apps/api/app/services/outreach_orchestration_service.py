@@ -323,7 +323,7 @@ class OutreachOrchestrationService:
         # 5. Call AI Hub
         ai_result: AIGeneratedOutreach = await self.ai_provider.generate_structured(
             prompt=user_prompt,
-            response_schema=AIGeneratedOutreach,
+            schema=AIGeneratedOutreach,
             system_instruction=system_instruction,
         )
 

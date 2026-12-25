@@ -11,9 +11,11 @@ Verifies:
 8. Prompt injection in untrusted contact notes is sanitized.
 """
 
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import create_autospec, patch
 import pytest
 from fastapi.testclient import TestClient
+
+from app.ai.gemini import GeminiProvider
 
 from app.db.repositories.opportunity_contact_repo import opportunity_contact_repo
 from app.db.repositories.outreach_repo import OutreachRepository, outreach_repo
@@ -117,18 +119,16 @@ def setup_test_fixtures():
 @pytest.mark.asyncio
 async def test_outreach_generation_grounded_in_profile_facts():
     """Verify that draft generation uses authentic profile facts and sets DRAFT status."""
-    mock_ai = MagicMock()
-    mock_ai.generate_structured = AsyncMock(
-        return_value=AIGeneratedOutreach(
-            subject="Senior Backend Engineer interest at Stripe",
-            body=(
-                "Hi Sarah, I saw the Senior Backend Engineer role at Stripe. With my background in "
-                "Python and FastAPI, and having improved throughput by 30% at Acme Corp, I would love "
-                "to connect regarding the team's distributed systems goals."
-            ),
-            citedFacts=["Python", "FastAPI", "30% throughput at Acme Corp"],
-            contactRoleRelevance="Addressed to technical recruiter highlighting matching stack.",
-        )
+    mock_ai = create_autospec(GeminiProvider, instance=True)
+    mock_ai.generate_structured.return_value = AIGeneratedOutreach(
+        subject="Senior Backend Engineer interest at Stripe",
+        body=(
+            "Hi Sarah, I saw the Senior Backend Engineer role at Stripe. With my background in "
+            "Python and FastAPI, and having improved throughput by 30% at Acme Corp, I would love "
+            "to connect regarding the team's distributed systems goals."
+        ),
+        citedFacts=["Python", "FastAPI", "30% throughput at Acme Corp"],
+        contactRoleRelevance="Addressed to technical recruiter highlighting matching stack.",
     )
 
     service = OutreachOrchestrationService(repo=outreach_repo, ai_provider=mock_ai)
@@ -149,6 +149,10 @@ async def test_outreach_generation_grounded_in_profile_facts():
     assert msg.status == "DRAFT"
     assert msg.truthLockReport.status == "PASS"
     assert msg.truthLockReport.passedChecks >= 3
+    # Verify strict signature kwarg usage (schema=, never response_schema=)
+    call_kwargs = mock_ai.generate_structured.await_args.kwargs
+    assert call_kwargs["schema"] is AIGeneratedOutreach
+    assert "response_schema" not in call_kwargs
     # Verify no send occurred
     assert msg.sentAt is None
     assert msg.gmailMessageId is None

@@ -353,11 +353,12 @@ class ActionVaultService:
                 if client:
                     from google.cloud.firestore_v1.base_query import FieldFilter
 
-                    # Query collection group by status, then filter expired lease in-memory.
-                    # This avoids requiring a composite index across collectionGroup(ai_actions).
+                    # Match the composite COLLECTION_GROUP index (status ASC, lease_expires_at ASC)
+                    # so Firestore filters expired leases server-side before applying limit.
                     query = (
                         client.collection_group("ai_actions")
                         .where(filter=FieldFilter("status", "in", [ActionStatus.PENDING_EXECUTION.value, ActionStatus.EXECUTING.value]))
+                        .where(filter=FieldFilter("lease_expires_at", "<=", before_iso))
                         .limit(limit)
                     )
                     for doc in query.stream():
