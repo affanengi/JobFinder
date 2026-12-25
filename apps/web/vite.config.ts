@@ -28,9 +28,6 @@ export default defineConfig({
           ) {
             return 'vendor-pdf';
           }
-          if (id.includes('reactflow') || id.includes('@xyflow')) {
-            return 'vendor-flow';
-          }
           if (id.includes('firebase')) {
             return 'vendor-firebase';
           }

@@ -1,84 +1,159 @@
 import { useState, useEffect, useCallback } from 'react';
-import { useLocation } from 'react-router-dom';
 import { ViewportContextChip } from '../types';
 
-function useSafeLocation(): { pathname: string } {
-  try {
-    return useLocation();
-  } catch {
-    return { pathname: typeof window !== 'undefined' ? window.location?.pathname || '/' : '/' };
+function readCurrentRoute(): string {
+  if (typeof window === 'undefined') return '/';
+  const rawHash = window.location.hash.replace(/^#/, '').trim();
+  if (rawHash) {
+    return rawHash.startsWith('/') ? rawHash : `/${rawHash}`;
   }
+  return window.location.pathname || '/';
 }
 
-export function useViewportContext() {
-  const location = useSafeLocation();
-  const [chips, setChips] = useState<ViewportContextChip[]>([]);
-  const [dismissedIds, setDismissedIds] = useState<Set<string>>(new Set());
+function buildRouteChips(route: string): ViewportContextChip[] {
+  const [pathOnly] = route.split('?');
+  const path = pathOnly.toLowerCase();
+  const segments = path.split('/').filter(Boolean);
+  const primary = segments[0] || 'dashboard';
 
-  // Harvest context based on current route and mock page context
-  useEffect(() => {
-    const newChips: ViewportContextChip[] = [];
-    const path = location.pathname || '/';
-
-    // 1. Current Route Chip
-    if (path.includes('/applications')) {
-      newChips.push({
+  if (primary === 'applications') {
+    return [
+      {
         id: 'route_applications',
         type: 'ROUTE',
         label: 'Applications Board',
-        data: { path },
-      });
-      newChips.push({
-        id: 'app_stripe_sr_eng',
-        type: 'APPLICATION',
-        label: 'Stripe · Senior Eng',
-        data: { company: 'Stripe', role: 'Senior Backend Engineer', status: 'INTERVIEWING' },
-      });
-      newChips.push({
-        id: 'contact_sarah_lin',
-        type: 'CONTACT',
-        label: 'Sarah Lin (Recruiter)',
-        data: { name: 'Sarah Lin', email: 'sarah.lin@stripe.com' },
-      });
-    } else if (path.includes('/contacts')) {
-      newChips.push({
-        id: 'route_contacts',
+        data: { path: pathOnly },
+      },
+    ];
+  }
+
+  if (primary === 'opportunities') {
+    return [
+      {
+        id: 'route_opportunities',
         type: 'ROUTE',
-        label: 'Stakeholder Directory',
-        data: { path },
-      });
-      newChips.push({
-        id: 'contact_sarah_lin',
-        type: 'CONTACT',
-        label: 'Sarah Lin (Stripe)',
-        data: { name: 'Sarah Lin', company: 'Stripe' },
-      });
-    } else if (path.includes('/profile')) {
-      newChips.push({
+        label: 'Opportunities',
+        data: { path: pathOnly },
+      },
+    ];
+  }
+
+  if (primary === 'companies') {
+    if (segments[1] && segments[2] === 'contacts' && segments[3]) {
+      return [
+        {
+          id: 'route_contact_outreach',
+          type: 'ROUTE',
+          label: 'Contact Outreach',
+          data: { path: pathOnly, companyKey: segments[1], contactId: segments[3] },
+        },
+      ];
+    }
+    if (segments[1]) {
+      return [
+        {
+          id: `route_company_${segments[1].replace(/[^a-z0-9]/gi, '_')}`,
+          type: 'ROUTE',
+          label: `Company Profile · ${decodeURIComponent(segments[1])}`,
+          data: { path: pathOnly, companyKey: segments[1] },
+        },
+      ];
+    }
+    return [
+      {
+        id: 'route_companies',
+        type: 'ROUTE',
+        label: 'Companies & Contacts',
+        data: { path: pathOnly },
+      },
+    ];
+  }
+
+  if (primary === 'profile') {
+    return [
+      {
         id: 'route_profile',
         type: 'ROUTE',
         label: 'Master Profile View',
-        data: { path },
-      });
-    } else if (path.includes('/scanner')) {
-      newChips.push({
+        data: { path: pathOnly },
+      },
+    ];
+  }
+
+  if (primary === 'resumes') {
+    return [
+      {
+        id: 'route_resumes',
+        type: 'ROUTE',
+        label: 'Tailored Resumes',
+        data: { path: pathOnly },
+      },
+    ];
+  }
+
+  if (primary === 'scanner') {
+    return [
+      {
         id: 'route_scanner',
         type: 'ROUTE',
         label: 'ATS Resume Studio',
-        data: { path },
-      });
-    } else {
-      newChips.push({
-        id: `route_${path.replace(/[^a-z0-9]/gi, '_') || 'root'}`,
-        type: 'ROUTE',
-        label: path === '/' ? 'Dashboard' : path.slice(1),
-        data: { path },
-      });
-    }
+        data: { path: pathOnly },
+      },
+    ];
+  }
 
-    // Filter out user-dismissed chips
+  if (primary === 'ai-activity') {
+    return [
+      {
+        id: 'route_ai_activity',
+        type: 'ROUTE',
+        label: 'Recent AI Activities',
+        data: { path: pathOnly },
+      },
+    ];
+  }
+
+  if (primary === 'settings') {
+    return [
+      {
+        id: 'route_settings',
+        type: 'ROUTE',
+        label: 'Settings',
+        data: { path: pathOnly },
+      },
+    ];
+  }
+
+  return [
+    {
+      id: `route_${primary.replace(/[^a-z0-9]/gi, '_') || 'dashboard'}`,
+      type: 'ROUTE',
+      label: primary === 'dashboard' || pathOnly === '/' ? 'Dashboard' : primary,
+      data: { path: pathOnly },
+    },
+  ];
+}
+
+export function useViewportContext() {
+  const [route, setRoute] = useState<string>(readCurrentRoute);
+  const [chips, setChips] = useState<ViewportContextChip[]>([]);
+  const [dismissedIds, setDismissedIds] = useState<Set<string>>(new Set());
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const syncRoute = () => setRoute(readCurrentRoute());
+    window.addEventListener('hashchange', syncRoute);
+    window.addEventListener('popstate', syncRoute);
+    return () => {
+      window.removeEventListener('hashchange', syncRoute);
+      window.removeEventListener('popstate', syncRoute);
+    };
+  }, []);
+
+  useEffect(() => {
+    const newChips = buildRouteChips(route);
     setChips(newChips.filter((c) => !dismissedIds.has(c.id)));
-  }, [location.pathname, dismissedIds]);
+  }, [route, dismissedIds]);
 
   const dismissChip = useCallback((id: string) => {
     setDismissedIds((prev) => new Set([...prev, id]));
