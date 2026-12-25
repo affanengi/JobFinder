@@ -1,6 +1,7 @@
 """Targeted regression tests for the three audited backend bug fixes."""
 
 from datetime import UTC, datetime, timedelta
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -38,11 +39,12 @@ async def test_list_expired_actions_uses_composite_collection_group_filters():
     fake_doc.id = "act_expired_01"
     fake_doc.to_dict.return_value = expired_doc_data
 
-    filters_seen = []
-    limit_seen = []
+    filters_seen: list[Any] = []
+    limit_seen: list[int] = []
 
     class _FakeQuery:
-        def where(self, *, filter=None):
+        def where(self, *, filter: Any = None):
+            assert filter is not None
             filters_seen.append(filter)
             return self
 
