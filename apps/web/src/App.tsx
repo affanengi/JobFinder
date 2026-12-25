@@ -6,6 +6,7 @@ import { SyncProvider } from './context/SyncContext';
 import { Sidebar } from './components/layout/Sidebar';
 import { TopHeader } from './components/layout/TopHeader';
 import { PageSkeleton } from './components/common/PageSkeleton';
+import { ErrorBoundary } from './components/ui/ErrorBoundary';
 import { DashboardPage } from './pages/DashboardPage';
 import { OpportunitiesPage } from './pages/OpportunitiesPage';
 import { CompanyDirectoryPage } from './pages/CompanyDirectoryPage';
@@ -354,9 +355,11 @@ export const AppContent: React.FC = () => {
         
         <main className="flex-1 overflow-y-auto p-6 md:p-8">
           <div className="max-w-7xl mx-auto">
-            <Suspense fallback={<PageSkeleton />}>
-              {renderActivePage()}
-            </Suspense>
+            <ErrorBoundary key={activeTab} sectionName={pageMeta.title}>
+              <Suspense fallback={<PageSkeleton />}>
+                {renderActivePage()}
+              </Suspense>
+            </ErrorBoundary>
           </div>
         </main>
       </div>
@@ -383,7 +386,9 @@ export const App: React.FC = () => {
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
         <SyncProvider>
-          <AppContent />
+          <ErrorBoundary sectionName="JobFinder Workspace">
+            <AppContent />
+          </ErrorBoundary>
         </SyncProvider>
       </AuthProvider>
     </QueryClientProvider>
