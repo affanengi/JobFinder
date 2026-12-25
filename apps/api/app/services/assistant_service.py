@@ -59,12 +59,6 @@ class DuplicateToolInvocationDetected(Exception):
     pass
 
 
-class TurnGuardrailExceeded(Exception):
-    """Raised when an operational guardrail (max tools, recursion hops, or turn deadline) is exceeded."""
-
-    pass
-
-
 def extract_tool_calls(text: str) -> list[dict[str, Any]]:
     """Parse tool call invocations from LLM output.
 

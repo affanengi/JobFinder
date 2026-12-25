@@ -207,14 +207,6 @@ METRIC_PATTERNS: List[re.Pattern] = [
 ]
 
 
-def normalize_token(text: str) -> str:
-    """Normalize string for token comparison."""
-    clean = text.lower().strip()
-    # Normalize punctuation commonly found in tech terms
-    clean = re.sub(r"[\s\-_/]+", " ", clean)
-    return clean
-
-
 def extract_technical_entities(text: str) -> List[Dict[str, Any]]:
     """
     Deterministically scan text and extract recognized taxonomy entities.

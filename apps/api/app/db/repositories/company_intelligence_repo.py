@@ -29,11 +29,6 @@ class CompanyIntelligenceRepository:
     def _cache_key(self, user_id: str, opportunity_id: str) -> str:
         return f"{user_id}:{opportunity_id}"
 
-    def invalidate_user_freshness(self, user_id: str) -> None:
-        """Invalidate the per-user 30s freshness marker so subsequent batch reads refresh."""
-        with self._cache_lock:
-            self._user_fresh_until.pop(user_id, None)
-
     def _collect_user_cache_locked(self, user_id: str) -> dict[str, CompanyIntelligenceResult]:
         prefix = f"{user_id}:"
         results: dict[str, CompanyIntelligenceResult] = {}

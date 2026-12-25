@@ -95,10 +95,6 @@ class FormRootContext:
     confidence_score: int = 0
     matched_signals: list[str] = field(default_factory=list)
 
-    async def get_scoped_locator(self, selector: str) -> Locator:
-        """Resolve a locator scoped to this form container or frame."""
-        return self.container.locator(selector)
-
 
 @dataclass
 class ApplyCtaCandidate:

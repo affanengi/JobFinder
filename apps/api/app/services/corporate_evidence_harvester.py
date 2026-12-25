@@ -226,48 +226,5 @@ class CorporateEvidenceHarvester:
             error=f"Corporate web pages for {canonical_domain} could not be retrieved. Target server unreachable or protected by bot verification.",
         )
 
-    async def harvest_batch_evidence(
-        self,
-        companies: list[dict[str, str | None]],
-        concurrency: int = 3,
-    ) -> list[CorporateHarvestResult]:
-        """Harvest evidence for up to 5 companies concurrently with bounded semaphore."""
-        sem = asyncio.Semaphore(concurrency)
-
-        async def _bounded_harvest(item: dict[str, str | None]) -> CorporateHarvestResult:
-            async with sem:
-                return await self.harvest_company_evidence(
-                    company_key=str(item.get("company_key") or ""),
-                    company_name=str(item.get("company_name") or ""),
-                    given_domain=item.get("domain"),
-                    job_url=item.get("job_url"),
-                )
-
-        tasks = [_bounded_harvest(c) for c in companies]
-        results = await asyncio.gather(*tasks, return_exceptions=True)
-
-        harvested: list[CorporateHarvestResult] = []
-        for i, res in enumerate(results):
-            if isinstance(res, Exception):
-                comp = companies[i]
-                key = str(comp.get("company_key") or "")
-                name = str(comp.get("company_name") or "")
-                harvested.append(
-                    CorporateHarvestResult(
-                        company_key=key,
-                        company_name=name,
-                        official_domain=resolve_canonical_domain(name, comp.get("domain")),
-                        source_urls=[],
-                        evidence_text="",
-                        pages_read_count=0,
-                        retrieval_ok=False,
-                        error=f"Harvesting error: {res}",
-                    )
-                )
-            else:
-                harvested.append(res)
-
-        return harvested
-
 
 corporate_evidence_harvester = CorporateEvidenceHarvester()

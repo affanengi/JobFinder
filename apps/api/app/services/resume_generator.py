@@ -729,8 +729,5 @@ Return strictly structured JSON conforming to the CoverLetterContent schema."""
             fromCache=False,
         )
 
-    async def generate_unified_artifacts(self, *args, **kwargs):
-        return await self.generate_application_artifacts(*args, **kwargs)
-
 
 resume_generator = ResumeGeneratorService()
