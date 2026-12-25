@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useCallback } from 'react';
 import { 
   ShieldCheck, 
   Upload, 
@@ -23,6 +23,8 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useSync } from '../context/SyncContext';
 import { fetchWithAuth } from '../lib/api';
+import { queryClient } from '../lib/queryClient';
+import { useProfileQuery } from '../hooks/queries/useJobFinderQueries';
 import { EditProfileModal, UserProfileDTO } from '../components/profile/EditProfileModal';
 import { EditEducationModal, EducationFact } from '../components/profile/EditEducationModal';
 import { EditExperienceModal, ExperienceFact } from '../components/profile/EditExperienceModal';
@@ -74,8 +76,17 @@ interface DeleteTarget {
 export const ProfilePage: React.FC = () => {
   const { user } = useAuth();
   const { recordPersistenceSuccess, recordPersistenceFailure } = useSync();
-  const [profile, setProfile] = useState<ProfileDTO | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
+  const profileQuery = useProfileQuery(user?.uid);
+  const profile: ProfileDTO | null = user && profileQuery.data ? (profileQuery.data as ProfileDTO) : null;
+  const isLoading = Boolean(user) && profileQuery.isLoading && !profile;
+
+  const setProfile = useCallback(
+    (next: ProfileDTO | null) => {
+      if (!user?.uid) return;
+      queryClient.setQueryData(['profile', user.uid], next);
+    },
+    [user?.uid]
+  );
   const [isUploading, setIsUploading] = useState(false);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   
@@ -117,26 +128,9 @@ export const ProfilePage: React.FC = () => {
   };
 
   const fetchProfile = async () => {
-    if (!user) {
-      setProfile(null);
-      setIsLoading(false);
-      return;
-    }
-    setIsLoading(true);
-    try {
-      const res = await fetchWithAuth('/api/v1/profile');
-      if (res.ok) {
-        const data: ProfileDTO = await res.json();
-        setProfile(data);
-      } else {
-        setProfile(null);
-      }
-    } catch (err) {
-      console.error('Failed to load profile:', err);
-      setProfile(null);
-    } finally {
-      setIsLoading(false);
-    }
+    if (!user) return;
+    await queryClient.invalidateQueries({ queryKey: ['profile', user.uid] });
+    await profileQuery.refetch();
   };
 
   const handleUploadClick = (e: React.MouseEvent) => {
@@ -161,10 +155,6 @@ export const ProfilePage: React.FC = () => {
     }
     setIsEditModalOpen(true);
   };
-
-  useEffect(() => {
-    fetchProfile();
-  }, [user]);
 
   const saveUpdatedProfile = async (updatedProfile: ProfileDTO, successMsg: string) => {
     setProfile(updatedProfile);

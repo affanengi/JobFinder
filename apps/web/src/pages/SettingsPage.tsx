@@ -34,6 +34,8 @@ import {
 } from 'lucide-react'
 import { MOCK_VERIFIED_PROFILE } from '../data/mockUserFacts'
 import { fetchWithAuth } from '../lib/api'
+import { queryClient } from '../lib/queryClient'
+import { useAutofillProfileQuery } from '../hooks/queries/useJobFinderQueries'
 import { AutofillProfile, EducationEntry } from '../types/autofill'
 import { useAuth } from '../context/AuthContext'
 import { useSync } from '../context/SyncContext'
@@ -186,10 +188,10 @@ export function SettingsPage() {
     }
   }, [])
 
-  // Autofill Profile State
+  // Autofill Profile State backed by React Query cache
+  const autofillQuery = useAutofillProfileQuery(user?.uid)
   const [formData, setFormData] = useState<AutofillFormData>(INITIAL_FORM_DATA)
   const [initialData, setInitialData] = useState<AutofillFormData>(INITIAL_FORM_DATA)
-  const [isLoading, setIsLoading] = useState(true)
   const [isSaving, setIsSaving] = useState(false)
   const [isPrefilling, setIsPrefilling] = useState(false)
   const [isDirty, setIsDirty] = useState(false)
@@ -199,112 +201,84 @@ export function SettingsPage() {
     type: 'success' | 'error' | 'info'
     text: string
   } | null>(null)
+  const isLoading = Boolean(user) && autofillQuery.isLoading && !autofillQuery.data
 
-  // Fetch initial Autofill Profile on mount
+  // Hydrate editable form state from cached Autofill Profile query
   useEffect(() => {
-    let isMounted = true
-
-    async function loadAutofillProfile() {
-      if (!user) {
-        if (isMounted) {
-          setFormData(INITIAL_FORM_DATA)
-          setInitialData(INITIAL_FORM_DATA)
-          setIsLoading(false)
-          setIsDirty(false)
-        }
-        return
-      }
-      setIsLoading(true)
-      try {
-        const res = await fetchWithAuth('/api/v1/profile/autofill')
-        if (res.ok) {
-          const data: AutofillProfile = await res.json()
-          if (isMounted) {
-            let loadedEdus: EducationEntry[] = []
-            if (data.educations && data.educations.length > 0) {
-              loadedEdus = data.educations.map((e, idx) => ({
-                id: e.id || `edu-${idx + 1}`,
-                school: e.school || '',
-                degree: e.degree || '',
-                discipline: e.discipline || '',
-                startYear: e.startYear || '',
-                endYear: e.endYear || '',
-              }))
-            } else if (data.school || data.degree || data.discipline || data.startYear || data.endYear) {
-              loadedEdus = [
-                {
-                  id: 'edu-1',
-                  school: data.school || '',
-                  degree: data.degree || '',
-                  discipline: data.discipline || '',
-                  startYear: data.startYear || '',
-                  endYear: data.endYear || '',
-                },
-              ]
-            } else {
-              loadedEdus = [
-                {
-                  id: 'edu-1',
-                  school: '',
-                  degree: '',
-                  discipline: '',
-                  startYear: '',
-                  endYear: '',
-                },
-              ]
-            }
-
-            const mapped: AutofillFormData = {
-              firstName: data.firstName || '',
-              lastName: data.lastName || '',
-              fullName: data.fullName || '',
-              email: data.email || '',
-              phone: data.phone || '',
-              streetAddress: data.streetAddress || '',
-              city: data.city || '',
-              state: data.state || '',
-              postalCode: data.postalCode || '',
-              country: data.country || '',
-              gender: data.gender || '',
-              pronouns: data.pronouns || '',
-              linkedinUrl: data.linkedinUrl || '',
-              githubUrl: data.githubUrl || '',
-              portfolioUrl: data.portfolioUrl || '',
-              school: loadedEdus[0]?.school || data.school || '',
-              degree: loadedEdus[0]?.degree || data.degree || '',
-              discipline: loadedEdus[0]?.discipline || data.discipline || '',
-              startYear: loadedEdus[0]?.startYear || data.startYear || '',
-              endYear: loadedEdus[0]?.endYear || data.endYear || '',
-              educations: loadedEdus,
-              experienceLevel: data.experienceLevel || '',
-              yearsOfExperience: data.yearsOfExperience !== undefined && data.yearsOfExperience !== null ? String(data.yearsOfExperience) : '',
-            }
-            setFormData(mapped)
-            setInitialData(mapped)
-            setIsDirty(false)
-          }
-        }
-      } catch (err) {
-        console.error('Failed to load autofill configuration:', err)
-        if (isMounted) {
-          setStatusMessage({
-            type: 'error',
-            text: 'Could not load autofill configuration. Please check your connection.',
-          })
-        }
-      } finally {
-        if (isMounted) {
-          setIsLoading(false)
-        }
-      }
+    if (!user) {
+      setFormData(INITIAL_FORM_DATA)
+      setInitialData(INITIAL_FORM_DATA)
+      setIsDirty(false)
+      return
+    }
+    const data = autofillQuery.data as AutofillProfile | null | undefined
+    if (!data) return
+    let loadedEdus: EducationEntry[] = []
+    if (data.educations && data.educations.length > 0) {
+      loadedEdus = data.educations.map((e, idx) => ({
+        id: e.id || `edu-${idx + 1}`,
+        school: e.school || '',
+        degree: e.degree || '',
+        discipline: e.discipline || '',
+        startYear: e.startYear || '',
+        endYear: e.endYear || '',
+      }))
+    } else if (data.school || data.degree || data.discipline || data.startYear || data.endYear) {
+      loadedEdus = [
+        {
+          id: 'edu-1',
+          school: data.school || '',
+          degree: data.degree || '',
+          discipline: data.discipline || '',
+          startYear: data.startYear || '',
+          endYear: data.endYear || '',
+        },
+      ]
+    } else {
+      loadedEdus = [
+        {
+          id: 'edu-1',
+          school: '',
+          degree: '',
+          discipline: '',
+          startYear: '',
+          endYear: '',
+        },
+      ]
     }
 
-    loadAutofillProfile()
-
-    return () => {
-      isMounted = false
+    const mapped: AutofillFormData = {
+      firstName: data.firstName || '',
+      lastName: data.lastName || '',
+      fullName: data.fullName || '',
+      email: data.email || '',
+      phone: data.phone || '',
+      streetAddress: data.streetAddress || '',
+      city: data.city || '',
+      state: data.state || '',
+      postalCode: data.postalCode || '',
+      country: data.country || '',
+      gender: data.gender || '',
+      pronouns: data.pronouns || '',
+      linkedinUrl: data.linkedinUrl || '',
+      githubUrl: data.githubUrl || '',
+      portfolioUrl: data.portfolioUrl || '',
+      school: loadedEdus[0]?.school || data.school || '',
+      degree: loadedEdus[0]?.degree || data.degree || '',
+      discipline: loadedEdus[0]?.discipline || data.discipline || '',
+      startYear: loadedEdus[0]?.startYear || data.startYear || '',
+      endYear: loadedEdus[0]?.endYear || data.endYear || '',
+      educations: loadedEdus,
+      experienceLevel: data.experienceLevel || '',
+      yearsOfExperience:
+        data.yearsOfExperience !== undefined && data.yearsOfExperience !== null
+          ? String(data.yearsOfExperience)
+          : '',
     }
-  }, [user])
+    setFormData(mapped)
+    setInitialData(mapped)
+    setIsDirty(false)
+  }, [user, autofillQuery.data])
 
   const copyToClipboard = (text: string, setCopied: (v: boolean) => void) => {
     navigator.clipboard.writeText(text)
@@ -599,6 +573,10 @@ export function SettingsPage() {
 
       if (res.ok) {
         recordPersistenceSuccess('Autofill configuration')
+        if (user?.uid) {
+          queryClient.invalidateQueries({ queryKey: ['profile-autofill', user.uid] })
+          queryClient.invalidateQueries({ queryKey: ['profile', user.uid] })
+        }
         setInitialData(formData)
         setIsDirty(false)
         setStatusMessage({

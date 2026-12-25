@@ -1,6 +1,13 @@
 import React, { useState, useEffect } from 'react'
 import { fetchWithAuth } from '../../lib/api'
 import { queryClient } from '../../lib/queryClient'
+import {
+  useAiCredentialsQuery,
+  useAiSettingsQuery,
+  useAiHealthQuery,
+  useAiModelsQuery,
+  useAiTelemetrySummaryQuery,
+} from '../../hooks/queries/useJobFinderQueries'
 import { useAuth } from '../../context/AuthContext'
 import { useSync } from '../../context/SyncContext'
 import { AuthModal } from '../auth/AuthModal'
@@ -26,6 +33,7 @@ import {
   Info,
   Pencil,
   Sparkles,
+  Zap,
 } from 'lucide-react'
 
 export interface CredentialItem {
@@ -171,6 +179,7 @@ export const AiApiHubSettings: React.FC = () => {
   // Core settings state
   const [costPolicy, setCostPolicy] = useState<'FREE_ONLY' | 'FREE_PREFERRED' | 'ANY_CONFIGURED'>('FREE_ONLY')
   const [allowPaidFallback, setAllowPaidFallback] = useState<boolean>(false)
+  const [allowAssistantCrossProviderFallback, setAllowAssistantCrossProviderFallback] = useState<boolean>(true)
   const [taskRouting, setTaskRouting] = useState<Record<string, string>>({})
   const [credentials, setCredentials] = useState<CredentialItem[]>([])
   const [healthData, setHealthData] = useState<HealthData | null>(null)
@@ -178,8 +187,17 @@ export const AiApiHubSettings: React.FC = () => {
   const [telemetrySummary, setTelemetrySummary] = useState<TelemetrySummary | null>(null)
   const [recentExecutions, setRecentExecutions] = useState<ExecutionItem[]>([])
 
-  // UI state
-  const [isLoading, setIsLoading] = useState<boolean>(true)
+  // Real React Query hooks (reuses cached credentials/settings/health/models across tabs)
+  const credsQuery = useAiCredentialsQuery(user?.uid)
+  const settingsQuery = useAiSettingsQuery(user?.uid)
+  const healthQuery = useAiHealthQuery(user?.uid)
+  const modelsQuery = useAiModelsQuery(user?.uid)
+  const telemetryQuery = useAiTelemetrySummaryQuery(user?.uid, '', '', Boolean(user?.uid))
+
+  // UI state — wait on cold load for creds/settings/models so taskRouting/costPolicy hydrate cleanly
+  const isLoading = user
+    ? credsQuery.isLoading || settingsQuery.isLoading || modelsQuery.isLoading
+    : modelsQuery.isLoading && models.length === 0
   const [isHealthRefreshing, setIsHealthRefreshing] = useState<boolean>(false)
   const [isTelemetryRefreshing, setIsTelemetryRefreshing] = useState<boolean>(false)
   const [isAddModalOpen, setIsAddModalOpen] = useState(false)
@@ -209,98 +227,75 @@ export const AiApiHubSettings: React.FC = () => {
   const [showEditKey, setShowEditKey] = useState(false)
   const [isUpdatingCred, setIsUpdatingCred] = useState(false)
 
-  const loadData = async () => {
-    setIsLoading(true)
-    try {
-      if (!user) {
-        // Guest mode: ONLY fetch public models catalog; skip protected endpoints
-        setCredentials([])
-        setHealthData(null)
-        setTelemetrySummary(null)
-        setRecentExecutions([])
-
-        const modelsRes = await fetchWithAuth('/api/v1/ai/models').catch(() => null)
-        if (modelsRes && modelsRes.ok) {
-          const mData = await modelsRes.json()
-          if (Array.isArray(mData)) {
-            setModels(mData)
-          }
-        }
-        return
-      }
-
-      const [credsRes, settingsRes, healthRes, modelsRes, teleRes] = await Promise.all([
-        fetchWithAuth('/api/v1/ai/credentials'),
-        fetchWithAuth('/api/v1/ai/settings'),
-        fetchWithAuth('/api/v1/ai/health'),
-        fetchWithAuth('/api/v1/ai/models'),
-        fetchWithAuth('/api/v1/ai/telemetry'),
-      ])
-
-      if (credsRes.ok) {
-        const credsData = await credsRes.json()
-        if (Array.isArray(credsData)) {
-          const mapped: CredentialItem[] = credsData.map((c: CredentialApiResponse) => ({
-            id: c.credentialId,
-            provider: c.provider,
-            friendlyName: c.friendlyName,
-            maskedKey: c.maskedApiKey,
-            projectScope: c.projectScope?.scope_id || 'Default Scope',
-            scopeType: c.projectScope?.scope_type || 'UNVERIFIED_UNIQUE',
-            costTier: c.costTier || 'FREE_TIER',
-            healthStatus: 'HEALTHY',
-            isActive: c.enabled,
-            category: c.category || 'general',
-            createdAt: c.createdAt,
-          }))
-          setCredentials(mapped)
-        }
-      }
-
-      if (settingsRes.ok) {
-        const settingsData = await settingsRes.json()
-        if (settingsData.costPolicy) {
-          setCostPolicy(settingsData.costPolicy)
-        }
-        if (typeof settingsData.allowPaidFallback === 'boolean') {
-          setAllowPaidFallback(settingsData.allowPaidFallback)
-        }
-        if (settingsData.taskRouting && typeof settingsData.taskRouting === 'object') {
-          setTaskRouting(settingsData.taskRouting)
-        }
-      }
-
-      if (healthRes.ok) {
-        const hData = await healthRes.json()
-        setHealthData(hData)
-      }
-
-      if (modelsRes.ok) {
-        const mData = await modelsRes.json()
-        if (Array.isArray(mData)) {
-          setModels(mData)
-        }
-      }
-
-      if (teleRes.ok) {
-        const tData = await teleRes.json()
-        if (tData.summary) {
-          setTelemetrySummary(tData.summary)
-        }
-        if (Array.isArray(tData.recentExecutions)) {
-          setRecentExecutions(tData.recentExecutions)
-        }
-      }
-    } catch (err) {
-      console.error('Failed to load AI Hub state from backend:', err)
-    } finally {
-      setIsLoading(false)
+  // Sync hydrated query responses into interactive component state
+  useEffect(() => {
+    if (!user) {
+      setCredentials([])
+      return
     }
-  }
+    const credsData = credsQuery.data
+    if (Array.isArray(credsData)) {
+      const mapped: CredentialItem[] = credsData.map((c: CredentialApiResponse) => ({
+        id: c.credentialId,
+        provider: c.provider,
+        friendlyName: c.friendlyName,
+        maskedKey: c.maskedApiKey,
+        projectScope: c.projectScope?.scope_id || 'Default Scope',
+        scopeType: c.projectScope?.scope_type || 'UNVERIFIED_UNIQUE',
+        costTier: c.costTier || 'FREE_TIER',
+        healthStatus: 'HEALTHY',
+        isActive: c.enabled,
+        category: c.category || 'general',
+        createdAt: c.createdAt,
+      }))
+      setCredentials(mapped)
+    }
+  }, [user, credsQuery.data])
 
   useEffect(() => {
-    loadData()
+    const settingsData = user ? settingsQuery.data : null
+    if (!settingsData) return
+    if (settingsData.costPolicy) {
+      setCostPolicy(settingsData.costPolicy)
+    }
+    if (typeof settingsData.allowPaidFallback === 'boolean') {
+      setAllowPaidFallback(settingsData.allowPaidFallback)
+    }
+    if (typeof settingsData.allowAssistantCrossProviderFallback === 'boolean') {
+      setAllowAssistantCrossProviderFallback(settingsData.allowAssistantCrossProviderFallback)
+    }
+    if (settingsData.taskRouting && typeof settingsData.taskRouting === 'object') {
+      setTaskRouting(settingsData.taskRouting)
+    }
+  }, [user, settingsQuery.data])
 
+  useEffect(() => {
+    setHealthData(user ? healthQuery.data ?? null : null)
+  }, [user, healthQuery.data])
+
+  useEffect(() => {
+    if (Array.isArray(modelsQuery.data)) {
+      setModels(modelsQuery.data)
+    }
+  }, [modelsQuery.data])
+
+  useEffect(() => {
+    if (!user) {
+      setTelemetrySummary(null)
+      setRecentExecutions([])
+      return
+    }
+    const tData = telemetryQuery.data
+    if (!tData) return
+    if (tData.summary) {
+      setTelemetrySummary(tData.summary)
+    }
+    if (Array.isArray(tData.recentExecutions)) {
+      setRecentExecutions(tData.recentExecutions)
+    }
+  }, [user, telemetryQuery.data])
+
+  useEffect(() => {
     const handleLogout = () => {
       setCredentials([])
       setRecentExecutions([])
@@ -310,7 +305,7 @@ export const AiApiHubSettings: React.FC = () => {
     }
     window.addEventListener('jobfinder:logout', handleLogout)
     return () => window.removeEventListener('jobfinder:logout', handleLogout)
-  }, [user])
+  }, [])
 
   const refreshHealth = async () => {
     if (!user) return
@@ -497,6 +492,12 @@ export const AiApiHubSettings: React.FC = () => {
       })
       if (res.ok) {
         recordPersistenceSuccess('AI Cost Policy')
+        if (user?.uid) {
+          queryClient.setQueryData(['ai-settings', user.uid], (prev: any) => ({
+            ...(prev || {}),
+            costPolicy: newPolicy,
+          }))
+        }
       } else {
         recordPersistenceFailure('Failed to update AI cost policy')
       }
@@ -524,12 +525,53 @@ export const AiApiHubSettings: React.FC = () => {
       })
       if (res.ok) {
         recordPersistenceSuccess('AI Fallback Setting')
+        if (user?.uid) {
+          queryClient.setQueryData(['ai-settings', user.uid], (prev: any) => ({
+            ...(prev || {}),
+            allowPaidFallback: newVal,
+          }))
+        }
       } else {
         recordPersistenceFailure('Failed to update AI fallback setting')
       }
     } catch (err) {
       console.error('Failed to persist allowPaidFallback setting:', err)
       recordPersistenceFailure('Failed to update AI fallback setting')
+    }
+  }
+
+  const handleAllowAssistantCrossProviderFallbackChange = async (newVal: boolean) => {
+    if (!user) {
+      setAuthModalConfig({
+        isOpen: true,
+        title: 'Sign in to Configure Routing Policies',
+        subtitle: 'AI fallback preferences are saved to your authenticated account.',
+      })
+      return
+    }
+    setAllowAssistantCrossProviderFallback(newVal)
+    try {
+      const res = await fetchWithAuth('/api/v1/ai/settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ allowAssistantCrossProviderFallback: newVal }),
+      })
+      if (res.ok) {
+        recordPersistenceSuccess('Assistant Fast Fallback Setting')
+        if (user?.uid) {
+          queryClient.setQueryData(['ai-settings', user.uid], (prev: any) => ({
+            ...(prev || {}),
+            allowAssistantCrossProviderFallback: newVal,
+          }))
+        }
+      } else {
+        setAllowAssistantCrossProviderFallback(!newVal)
+        recordPersistenceFailure('Failed to update assistant cross-provider fallback setting')
+      }
+    } catch (err) {
+      console.error('Failed to persist allowAssistantCrossProviderFallback setting:', err)
+      setAllowAssistantCrossProviderFallback(!newVal)
+      recordPersistenceFailure('Failed to update assistant cross-provider fallback setting')
     }
   }
 
@@ -1383,6 +1425,30 @@ export const AiApiHubSettings: React.FC = () => {
                 </label>
               </div>
             )}
+
+            {/* Free Cross-Provider Fast Backup Toggle for JobFinder AI Assistant */}
+            <div className="bg-surface-subtle p-3.5 rounded-lg border border-border flex items-center justify-between gap-4">
+              <div>
+                <div className="text-xs font-semibold text-white flex items-center gap-2">
+                  <Zap className="w-4 h-4 text-sky-400" />
+                  Allow Free Cross-Provider Backup for Assistant Chat
+                </div>
+                <p className="text-[11px] text-primary-secondary mt-0.5">
+                  When Gemini keys are overloaded (503/timeout), automatically fail over to free-tier Groq or OpenRouter models. Strictly obeys FREE_ONLY and never uses paid models.
+                </p>
+              </div>
+
+              <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                <input
+                  type="checkbox"
+                  checked={allowAssistantCrossProviderFallback}
+                  onChange={(e) => handleAllowAssistantCrossProviderFallbackChange(e.target.checked)}
+                  aria-label="Allow Free Cross-Provider Backup for Assistant Chat"
+                  className="sr-only peer"
+                />
+                <div className="w-10 h-5 bg-border peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-emerald-500" />
+              </label>
+            </div>
           </div>
 
           {/* SUPPORTING / REFERENCE SECTION: System Status, How Routing Works, Model Catalog */}

@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { 
   auth, 
   googleProvider, 
@@ -12,6 +12,7 @@ import {
 } from '../lib/firebase';
 import { abortAllRequests } from '../lib/api';
 import { queryClient } from '../lib/queryClient';
+import { clearApplicationsSyncState } from '../lib/applicationsSyncState';
 
 interface AuthContextType {
   user: User | null;
@@ -29,14 +30,29 @@ export const AuthProvider: React.FC<{ children: React.ReactNode; initialUser?: U
   const [user, setUser] = useState<User | null>(initialUser !== undefined ? initialUser : null);
   const [loading, setLoading] = useState(initialUser === undefined);
   const [token, setToken] = useState<string | null>(initialUser ? 'mock-id-token' : null);
+  const lastUidRef = useRef<string | null>(initialUser?.uid ?? null);
 
   useEffect(() => {
     if (initialUser !== undefined) {
+      if (lastUidRef.current !== (initialUser?.uid ?? null)) {
+        queryClient.clear();
+        clearApplicationsSyncState();
+        lastUidRef.current = initialUser?.uid ?? null;
+      }
       setUser(initialUser);
       setLoading(false);
       return;
     }
+    const handleUidTransition = (nextUid: string | null) => {
+      if (lastUidRef.current !== nextUid) {
+        queryClient.clear();
+        clearApplicationsSyncState();
+        lastUidRef.current = nextUid;
+      }
+    };
+
     const unsubscribeAuth = onAuthStateChanged(auth, async (currentUser) => {
+      handleUidTransition(currentUser?.uid ?? null);
       setUser(currentUser);
       if (currentUser) {
         try {
@@ -52,8 +68,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode; initialUser?: U
       setLoading(false);
     });
 
-    // Also listen to token changes (silent background refreshes across tabs)
+    // Also listen to token changes (silent background refreshes & account switches across tabs)
     const unsubscribeToken = onIdTokenChanged(auth, async (currentUser) => {
+      handleUidTransition(currentUser?.uid ?? null);
       if (currentUser) {
         try {
           const idToken = await currentUser.getIdToken();
@@ -61,6 +78,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode; initialUser?: U
         } catch {
           // Keep existing token on transient refresh failure
         }
+      } else {
+        setToken(null);
       }
     });
 
@@ -116,8 +135,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode; initialUser?: U
       // 1. Immediately abort all in-flight API requests to prevent stale responses from overwriting state
       abortAllRequests();
 
-      // 2. Clear sensitive in-memory auth state and wipe all user React Query cache
+      // 2. Clear sensitive in-memory auth state, session sync state, and wipe all user React Query cache
       queryClient.clear();
+      clearApplicationsSyncState();
+      lastUidRef.current = null;
       setUser(null);
       setToken(null);
 

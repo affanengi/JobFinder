@@ -1,0 +1,408 @@
+{
+  "measured_at": "2026-12-25T10:00:48.541708+00:00",
+  "endpoints": {
+    "/api/v1/profile": {
+      "p50_ms": 3.03,
+      "p95_ms": 98.79,
+      "avg_ms": 12.66,
+      "min_ms": 2.81,
+      "max_ms": 98.79,
+      "iterations": 10,
+      "cold_first_ms": 98.79,
+      "warm_p50_ms": 3.01,
+      "warm_p95_ms": 3.81,
+      "http_ok": true
+    },
+    "/api/v1/recommendations": {
+      "p50_ms": 72.93,
+      "p95_ms": 801.78,
+      "avg_ms": 146.9,
+      "min_ms": 70.31,
+      "max_ms": 801.78,
+      "iterations": 10,
+      "cold_first_ms": 801.78,
+      "warm_p50_ms": 72.81,
+      "warm_p95_ms": 81.44,
+      "http_ok": true
+    },
+    "/api/v1/applications": {
+      "p50_ms": 72.46,
+      "p95_ms": 149.24,
+      "avg_ms": 81.87,
+      "min_ms": 66.71,
+      "max_ms": 149.24,
+      "iterations": 10,
+      "cold_first_ms": 149.24,
+      "warm_p50_ms": 71.19,
+      "warm_p95_ms": 90.64,
+      "http_ok": true
+    },
+    "/api/v1/resumes": {
+      "p50_ms": 118.06,
+      "p95_ms": 187.84,
+      "avg_ms": 127.34,
+      "min_ms": 90.49,
+      "max_ms": 187.84,
+      "iterations": 10,
+      "cold_first_ms": 118.18,
+      "warm_p50_ms": 117.95,
+      "warm_p95_ms": 187.84,
+      "http_ok": true
+    },
+    "/api/v1/companies": {
+      "p50_ms": 7.16,
+      "p95_ms": 144.49,
+      "avg_ms": 20.87,
+      "min_ms": 6.68,
+      "max_ms": 144.49,
+      "iterations": 10,
+      "cold_first_ms": 144.49,
+      "warm_p50_ms": 7.13,
+      "warm_p95_ms": 7.47,
+      "http_ok": true
+    },
+    "/api/v1/ai/credentials": {
+      "p50_ms": 3.53,
+      "p95_ms": 80.97,
+      "avg_ms": 11.33,
+      "min_ms": 3.08,
+      "max_ms": 80.97,
+      "iterations": 10,
+      "cold_first_ms": 80.97,
+      "warm_p50_ms": 3.51,
+      "warm_p95_ms": 4.33,
+      "http_ok": true
+    },
+    "/api/v1/ai/health": {
+      "p50_ms": 3.75,
+      "p95_ms": 4.04,
+      "avg_ms": 3.69,
+      "min_ms": 3.26,
+      "max_ms": 4.04,
+      "iterations": 10,
+      "cold_first_ms": 3.71,
+      "warm_p50_ms": 3.78,
+      "warm_p95_ms": 4.04,
+      "http_ok": true
+    },
+    "/api/v1/ai/settings": {
+      "p50_ms": 3.25,
+      "p95_ms": 55.58,
+      "avg_ms": 8.52,
+      "min_ms": 2.85,
+      "max_ms": 55.58,
+      "iterations": 10,
+      "cold_first_ms": 55.58,
+      "warm_p50_ms": 3.24,
+      "warm_p95_ms": 3.9,
+      "http_ok": true
+    },
+    "/api/v1/ai/telemetry/history?limit=15&task=assistant_chat": {
+      "p50_ms": 58.24,
+      "p95_ms": 67.85,
+      "avg_ms": 59.45,
+      "min_ms": 55.71,
+      "max_ms": 67.85,
+      "iterations": 10,
+      "cold_first_ms": 57.32,
+      "warm_p50_ms": 58.42,
+      "warm_p95_ms": 67.85,
+      "http_ok": true
+    },
+    "/api/v1/ai/telemetry/history?limit=15&provider=gemini": {
+      "p50_ms": 57.5,
+      "p95_ms": 64.97,
+      "avg_ms": 58.64,
+      "min_ms": 54.5,
+      "max_ms": 64.97,
+      "iterations": 10,
+      "cold_first_ms": 56.76,
+      "warm_p50_ms": 57.66,
+      "warm_p95_ms": 64.97,
+      "http_ok": true
+    },
+    "/api/v1/ai/telemetry/history?limit=15&task=assistant_chat&provider=gemini": {
+      "p50_ms": 60.05,
+      "p95_ms": 61.87,
+      "avg_ms": 59.83,
+      "min_ms": 56.82,
+      "max_ms": 61.87,
+      "iterations": 10,
+      "cold_first_ms": 60.57,
+      "warm_p50_ms": 59.68,
+      "warm_p95_ms": 61.87,
+      "http_ok": true
+    }
+  },
+  "dashboard_sequential_burst": {
+    "p50_ms": 260.65,
+    "p95_ms": 267.25,
+    "avg_ms": 259.78,
+    "min_ms": 247.5,
+    "max_ms": 267.25,
+    "iterations": 5
+  },
+  "concurrent_health_under_load": {
+    "p50_ms": 0.5,
+    "p95_ms": 1.94,
+    "avg_ms": 0.66,
+    "min_ms": 0.46,
+    "max_ms": 1.94,
+    "iterations": 10,
+    "all_200": true
+  },
+  "assistant_greeting": {
+    "runs": [
+      {
+        "run": 1,
+        "mode": "greeting",
+        "model_used": "gemini-3.5-flash-lite",
+        "has_error": false,
+        "error_code": null,
+        "llm_ttft_ms": 1029.91,
+        "wall_ttft_ms": 1032.07,
+        "pre_llm_overhead_ms": 2.16,
+        "total_ms": 1301.45,
+        "token_events": 4,
+        "telemetry_count": 1,
+        "telemetry_prompt_mode": "greeting",
+        "claims_sent_email": false
+      },
+      {
+        "run": 2,
+        "mode": "greeting",
+        "model_used": "gemini-3.5-flash-lite",
+        "has_error": false,
+        "error_code": null,
+        "llm_ttft_ms": 431.22,
+        "wall_ttft_ms": 432.79,
+        "pre_llm_overhead_ms": 1.57,
+        "total_ms": 682.7,
+        "token_events": 3,
+        "telemetry_count": 1,
+        "telemetry_prompt_mode": "greeting",
+        "claims_sent_email": false
+      },
+      {
+        "run": 3,
+        "mode": "greeting",
+        "model_used": "gemini-3.5-flash-lite",
+        "has_error": false,
+        "error_code": null,
+        "llm_ttft_ms": 719.26,
+        "wall_ttft_ms": 720.56,
+        "pre_llm_overhead_ms": 1.3,
+        "total_ms": 1040.99,
+        "token_events": 4,
+        "telemetry_count": 1,
+        "telemetry_prompt_mode": "greeting",
+        "claims_sent_email": false
+      }
+    ],
+    "wall_ttft": {
+      "p50_ms": 720.56,
+      "p95_ms": 1032.07,
+      "avg_ms": 728.47,
+      "min_ms": 432.79,
+      "max_ms": 1032.07,
+      "iterations": 3
+    },
+    "llm_ttft": {
+      "p50_ms": 719.26,
+      "p95_ms": 1029.91,
+      "avg_ms": 726.8,
+      "min_ms": 431.22,
+      "max_ms": 1029.91,
+      "iterations": 3
+    },
+    "total": {
+      "p50_ms": 1040.99,
+      "p95_ms": 1301.45,
+      "avg_ms": 1008.38,
+      "min_ms": 682.7,
+      "max_ms": 1301.45,
+      "iterations": 3
+    },
+    "pre_llm_overhead": {
+      "p50_ms": 1.57,
+      "p95_ms": 2.16,
+      "avg_ms": 1.68,
+      "min_ms": 1.3,
+      "max_ms": 2.16,
+      "iterations": 3
+    }
+  },
+  "assistant_grounded_advisory": {
+    "runs": [
+      {
+        "run": 1,
+        "mode": null,
+        "model_used": null,
+        "has_error": true,
+        "error_code": "AIServiceUnavailableError",
+        "llm_ttft_ms": 1099.63,
+        "wall_ttft_ms": null,
+        "pre_llm_overhead_ms": null,
+        "total_ms": null,
+        "token_events": 3,
+        "telemetry_count": 1,
+        "telemetry_prompt_mode": "grounded",
+        "claims_sent_email": false
+      },
+      {
+        "run": 2,
+        "mode": "grounded",
+        "model_used": "gemini-3.1-flash-lite",
+        "has_error": false,
+        "error_code": null,
+        "llm_ttft_ms": 2586.3,
+        "wall_ttft_ms": 10646.35,
+        "pre_llm_overhead_ms": 8060.05,
+        "total_ms": 12286.81,
+        "token_events": 21,
+        "telemetry_count": 1,
+        "telemetry_prompt_mode": "grounded",
+        "claims_sent_email": false
+      },
+      {
+        "run": 3,
+        "mode": "grounded",
+        "model_used": "gemini-3.1-flash-lite",
+        "has_error": false,
+        "error_code": null,
+        "llm_ttft_ms": 612.12,
+        "wall_ttft_ms": 669.38,
+        "pre_llm_overhead_ms": 57.26,
+        "total_ms": 1989.43,
+        "token_events": 20,
+        "telemetry_count": 1,
+        "telemetry_prompt_mode": "grounded",
+        "claims_sent_email": false
+      }
+    ],
+    "wall_ttft": {
+      "p50_ms": 5657.86,
+      "p95_ms": 10646.35,
+      "avg_ms": 5657.86,
+      "min_ms": 669.38,
+      "max_ms": 10646.35,
+      "iterations": 2
+    },
+    "llm_ttft": {
+      "p50_ms": 1099.63,
+      "p95_ms": 2586.3,
+      "avg_ms": 1432.68,
+      "min_ms": 612.12,
+      "max_ms": 2586.3,
+      "iterations": 3
+    },
+    "total": {
+      "p50_ms": 7138.12,
+      "p95_ms": 12286.81,
+      "avg_ms": 7138.12,
+      "min_ms": 1989.43,
+      "max_ms": 12286.81,
+      "iterations": 2
+    },
+    "pre_llm_overhead": {
+      "p50_ms": 4058.66,
+      "p95_ms": 8060.05,
+      "avg_ms": 4058.66,
+      "min_ms": 57.26,
+      "max_ms": 8060.05,
+      "iterations": 2
+    }
+  },
+  "frontend_dist": {
+    "available": true,
+    "entry_chunk": {
+      "file": "index-D4VBn5I3.js",
+      "raw_kb": 398.66,
+      "gzip_kb": 95.03
+    },
+    "modulepreloads": [
+      "/assets/vendor-react-BviAFTiI.js",
+      "/assets/vendor-firebase-D5qLyjK_.js",
+      "/assets/vendor-icons-BpSfq4SE.js"
+    ],
+    "vendor_pdf_preloaded": false,
+    "vendor_flow_preloaded": false,
+    "chunks": [
+      {
+        "file": "ApplicationsPage-DlaZ5z-9.js",
+        "raw_kb": 104.17,
+        "gzip_kb": 22.14
+      },
+      {
+        "file": "AuthRequiredEmptyState-BN-WXZVu.js",
+        "raw_kb": 2.46,
+        "gzip_kb": 1.01
+      },
+      {
+        "file": "CompanyProfilePage-CFGpVwGH.js",
+        "raw_kb": 26.39,
+        "gzip_kb": 6.19
+      },
+      {
+        "file": "ContactOutreachPage-C_0iGgYQ.js",
+        "raw_kb": 21.96,
+        "gzip_kb": 5.85
+      },
+      {
+        "file": "Modal-meyD26OV.js",
+        "raw_kb": 2.19,
+        "gzip_kb": 1.0
+      },
+      {
+        "file": "ProfilePage-D2PZRb1J.js",
+        "raw_kb": 72.5,
+        "gzip_kb": 12.25
+      },
+      {
+        "file": "RecentActivitiesPage-BJiziZ9I.js",
+        "raw_kb": 29.33,
+        "gzip_kb": 6.91
+      },
+      {
+        "file": "ResumesPage-CjVYKvC4.js",
+        "raw_kb": 18.97,
+        "gzip_kb": 4.26
+      },
+      {
+        "file": "ScannerPage-BotfTYF-.js",
+        "raw_kb": 219.92,
+        "gzip_kb": 43.44
+      },
+      {
+        "file": "SettingsPage-QfdIf3_k.js",
+        "raw_kb": 164.12,
+        "gzip_kb": 31.96
+      },
+      {
+        "file": "index-D4VBn5I3.js",
+        "raw_kb": 398.66,
+        "gzip_kb": 95.03
+      },
+      {
+        "file": "vendor-firebase-D5qLyjK_.js",
+        "raw_kb": 273.22,
+        "gzip_kb": 64.93
+      },
+      {
+        "file": "vendor-icons-BpSfq4SE.js",
+        "raw_kb": 43.12,
+        "gzip_kb": 8.08
+      },
+      {
+        "file": "vendor-pdf-CYDJQsbd.js",
+        "raw_kb": 756.62,
+        "gzip_kb": 231.11
+      },
+      {
+        "file": "vendor-react-BviAFTiI.js",
+        "raw_kb": 176.97,
+        "gzip_kb": 55.66
+      }
+    ]
+  }
+}

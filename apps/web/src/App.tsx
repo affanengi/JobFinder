@@ -1,23 +1,43 @@
-import React, { useState, useEffect } from 'react';
+import React, { Suspense, lazy, useState, useEffect, useMemo } from 'react';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { queryClient } from './lib/queryClient';
-import { AuthProvider } from './context/AuthContext';
+import { AuthProvider, useAuth } from './context/AuthContext';
 import { SyncProvider } from './context/SyncContext';
 import { Sidebar } from './components/layout/Sidebar';
 import { TopHeader } from './components/layout/TopHeader';
+import { PageSkeleton } from './components/common/PageSkeleton';
 import { DashboardPage } from './pages/DashboardPage';
 import { OpportunitiesPage } from './pages/OpportunitiesPage';
-import { ApplicationsPage } from './pages/ApplicationsPage';
-import { ResumesPage } from './pages/ResumesPage';
-import { ScannerPage } from './pages/ScannerPage';
-import { SettingsPage } from './pages/SettingsPage';
-import { ProfilePage } from './pages/ProfilePage';
-import { RecentActivitiesPage } from './pages/RecentActivitiesPage';
 import { CompanyDirectoryPage } from './pages/CompanyDirectoryPage';
-import { CompanyProfilePage } from './pages/CompanyProfilePage';
-import { ContactOutreachPage } from './pages/ContactOutreachPage';
 import { ResumeStudioModal, TailoredResumeDTO } from './components/resume/ResumeStudioModal';
+import { useRecommendationsQuery } from './hooks/queries/useJobFinderQueries';
 import { fetchWithAuth } from './lib/api';
+
+// Route-level code splitting for heavy secondary pages (WS-F.1)
+const ApplicationsPage = lazy(() =>
+  import('./pages/ApplicationsPage').then((m) => ({ default: m.ApplicationsPage }))
+);
+const ResumesPage = lazy(() =>
+  import('./pages/ResumesPage').then((m) => ({ default: m.ResumesPage }))
+);
+const ScannerPage = lazy(() =>
+  import('./pages/ScannerPage').then((m) => ({ default: m.ScannerPage }))
+);
+const SettingsPage = lazy(() =>
+  import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage }))
+);
+const ProfilePage = lazy(() =>
+  import('./pages/ProfilePage').then((m) => ({ default: m.ProfilePage }))
+);
+const RecentActivitiesPage = lazy(() =>
+  import('./pages/RecentActivitiesPage').then((m) => ({ default: m.RecentActivitiesPage }))
+);
+const CompanyProfilePage = lazy(() =>
+  import('./pages/CompanyProfilePage').then((m) => ({ default: m.CompanyProfilePage }))
+);
+const ContactOutreachPage = lazy(() =>
+  import('./pages/ContactOutreachPage').then((m) => ({ default: m.ContactOutreachPage }))
+);
 
 const VALID_TABS = [
   'dashboard',
@@ -77,8 +97,15 @@ function getInitialTab(): ValidTab {
 }
 
 export const AppContent: React.FC = () => {
+  const { user } = useAuth();
   const [activeTab, setActiveTabState] = useState<string>(getInitialTab);
-  const [recommendationsCount, setRecommendationsCount] = useState<number>(0);
+  const [manualRecCount, setManualRecCount] = useState<number | null>(null);
+  const { data: sharedRecommendations } = useRecommendationsQuery(user?.uid);
+  const recommendationsCount = useMemo(() => {
+    if (manualRecCount !== null) return manualRecCount;
+    if (!Array.isArray(sharedRecommendations)) return 0;
+    return sharedRecommendations.filter((j: any) => !j.status || j.status === 'recommended').length;
+  }, [manualRecCount, sharedRecommendations]);
 
   // Companies & Contacts Sub-Navigation State
   const initialCompanyNav = typeof window !== 'undefined' ? parseCompaniesHash(window.location.hash) : { companyKey: null, contactId: null, oppId: null };
@@ -168,17 +195,6 @@ export const AppContent: React.FC = () => {
     return () => window.removeEventListener('hashchange', handleHashChange);
   }, []);
 
-  useEffect(() => {
-    fetchWithAuth('/api/v1/recommendations')
-      .then((res) => (res.ok ? res.json() : []))
-      .then((data) => {
-        if (Array.isArray(data)) {
-          const count = data.filter((j: any) => !j.status || j.status === 'recommended').length;
-          setRecommendationsCount(count);
-        }
-      })
-      .catch(() => {});
-  }, []);
   const [scannerResumeId, setScannerResumeId] = useState<string | null>(null);
   const [scannerJobId, setScannerJobId] = useState<string | null>(null);
 
@@ -260,7 +276,7 @@ export const AppContent: React.FC = () => {
           />
         );
       case 'opportunities':
-        return <OpportunitiesPage onCountChange={setRecommendationsCount} />;
+        return <OpportunitiesPage onCountChange={setManualRecCount} />;
       case 'companies':
         if (selectedCompanyKey && selectedContactId) {
           return (
@@ -317,7 +333,7 @@ export const AppContent: React.FC = () => {
       case 'settings':
         return <SettingsPage />;
       default:
-        return <OpportunitiesPage onCountChange={setRecommendationsCount} />;
+        return <OpportunitiesPage onCountChange={setManualRecCount} />;
     }
   };
 
@@ -338,7 +354,9 @@ export const AppContent: React.FC = () => {
         
         <main className="flex-1 overflow-y-auto p-6 md:p-8">
           <div className="max-w-7xl mx-auto">
-            {renderActivePage()}
+            <Suspense fallback={<PageSkeleton />}>
+              {renderActivePage()}
+            </Suspense>
           </div>
         </main>
       </div>

@@ -26,6 +26,12 @@ import { PlaywrightAutofillModal } from '../components/applications/PlaywrightAu
 import { AtsQuestionCopilotModal } from '../components/applications/AtsQuestionCopilotModal';
 import { ResumeStudioModal } from '../components/resume/ResumeStudioModal';
 import { fetchWithAuth } from '../lib/api';
+import { queryClient } from '../lib/queryClient';
+import {
+  hasApplicationsSyncedThisSession,
+  markApplicationsSynced,
+} from '../lib/applicationsSyncState';
+import { useApplicationsQuery } from '../hooks/queries/useJobFinderQueries';
 import { useAuth } from '../context/AuthContext';
 import { AuthRequiredEmptyState } from '../components/common/AuthRequiredEmptyState';
 import { AuthModal } from '../components/auth/AuthModal';
@@ -35,10 +41,16 @@ export interface ApplicationsPageProps {
 }
 
 export const ApplicationsPage: React.FC<ApplicationsPageProps> = ({ onNavigateToOpportunities }) => {
-  const [applications, setApplications] = useState<ApplicationRecord[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { user } = useAuth();
+  const appsQuery = useApplicationsQuery(user?.uid);
+  const applications: ApplicationRecord[] = useMemo(
+    () => (Array.isArray(appsQuery.data) ? appsQuery.data : []),
+    [appsQuery.data]
+  );
+  const loading = Boolean(user) && appsQuery.isLoading && applications.length === 0;
+  const error =
+    appsQuery.error instanceof Error ? appsQuery.error.message : null;
   const [syncing, setSyncing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [activeView, setActiveView] = useState<'kanban' | 'table'>('kanban');
   const [selectedAppId, setSelectedAppId] = useState<string | null>(null);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
@@ -51,8 +63,17 @@ export const ApplicationsPage: React.FC<ApplicationsPageProps> = ({ onNavigateTo
   const [outcomeDecisionApp, setOutcomeDecisionApp] = useState<ApplicationRecord | null>(null);
   const [resumeStudioApp, setResumeStudioApp] = useState<ApplicationRecord | null>(null);
   const [toast, setToast] = useState<{ text: string; type: 'info' | 'success' | 'error' } | null>(null);
-  const { user } = useAuth();
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+
+  const setApplications = useCallback(
+    (updater: (prev: ApplicationRecord[]) => ApplicationRecord[]) => {
+      if (!user?.uid) return;
+      queryClient.setQueryData<ApplicationRecord[]>(['applications', user.uid], (prev) =>
+        updater(Array.isArray(prev) ? prev : [])
+      );
+    },
+    [user?.uid]
+  );
 
   const showToast = (text: string, type: 'info' | 'success' | 'error' = 'info') => {
     setToast({ text, type });
@@ -67,52 +88,42 @@ export const ApplicationsPage: React.FC<ApplicationsPageProps> = ({ onNavigateTo
     }
   };
 
-  // Fetch applications from backend
-  const fetchApplications = useCallback(async (quiet = false) => {
-    if (!user) {
-      setApplications([]);
-      setError(null);
-      if (!quiet) setLoading(false);
-      return;
-    }
-    if (!quiet) setLoading(true);
-    setError(null);
-    try {
-      const res = await fetchWithAuth('/api/v1/applications');
-      if (!res.ok) {
-        throw new Error(`Failed to load applications: HTTP ${res.status}`);
-      }
-      const data: ApplicationRecord[] = await res.json();
-      setApplications(data);
-    } catch (err: any) {
-      console.error('Error fetching applications:', err);
-      setError(err?.message || 'Failed to load applications.');
-    } finally {
-      if (!quiet) setLoading(false);
-    }
-  }, [user]);
+  // Refresh applications via React Query cache
+  const fetchApplications = useCallback(async (_quiet = false) => {
+    if (!user) return;
+    await queryClient.invalidateQueries({ queryKey: ['applications', user.uid] });
+    await appsQuery.refetch();
+  }, [user, appsQuery]);
 
-  // Initial sync from saved opportunities & fetch
+  // Background non-blocking sync-from-saved (at most once per session, or when dirty after save-job mutation)
   useEffect(() => {
-    if (!user) {
-      setApplications([]);
-      setLoading(false);
-      return;
-    }
-    const init = async () => {
-      setLoading(true);
-      try {
-        // Idempotently sync any saved opportunities that don't have application records yet
-        await fetchWithAuth('/api/v1/applications/sync-from-saved', { method: 'POST' }).catch((e) => {
-          console.warn('Initial sync-from-saved notice:', e);
-        });
-      } finally {
-        await fetchApplications(true);
-        setLoading(false);
-      }
+    if (!user?.uid) return;
+    if (hasApplicationsSyncedThisSession(user.uid)) return;
+
+    let cancelled = false;
+    markApplicationsSynced(user.uid);
+    fetchWithAuth('/api/v1/applications/sync-from-saved', { method: 'POST' })
+      .then(async (res) => {
+        if (!res || !res.ok || cancelled) return;
+        const result = await res.json().catch(() => null);
+        const syncedCount =
+          typeof result?.createdCount === 'number'
+            ? result.createdCount
+            : Array.isArray(result)
+              ? result.length
+              : 0;
+        if (syncedCount > 0 && !cancelled) {
+          queryClient.invalidateQueries({ queryKey: ['applications', user.uid] });
+        }
+      })
+      .catch((e) => {
+        console.warn('Background sync-from-saved notice:', e);
+      });
+
+    return () => {
+      cancelled = true;
     };
-    init();
-  }, [user, fetchApplications]);
+  }, [user?.uid]);
 
   // Window focus & visibility auto-refresh (seamless integration with Web Clipper)
   useEffect(() => {
@@ -150,6 +161,7 @@ export const ApplicationsPage: React.FC<ApplicationsPageProps> = ({ onNavigateTo
     try {
       const res = await fetchWithAuth('/api/v1/applications/sync-from-saved', { method: 'POST' });
       if (res.ok) {
+        if (user?.uid) markApplicationsSynced(user.uid);
         const result = await res.json();
         showToast(
           `Sync complete: ${result.createdCount} new applications created (${result.totalSynced} active opportunities).`,

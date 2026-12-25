@@ -16,30 +16,79 @@ export interface AssistantChatResult {
   contextUsed?: string[];
 }
 
+export interface AssistantStreamDonePayload {
+  conversationId: string;
+  messageId?: string;
+  replyText: string;
+  toolCallsExecuted?: Array<{ tool_name: string; status: 'running' | 'completed' | 'failed'; summary?: string }>;
+  contextUsed?: string[];
+  modelUsed?: string;
+  ttftMs?: number | null;
+  totalMs?: number;
+  mode?: string;
+}
+
+export interface AssistantStreamCallbacks {
+  onStatus?: (payload: { phase: string; label: string }) => void;
+  onToken?: (delta: string) => void;
+  onToolCall?: (payload: ToolActivityItem) => void;
+  onDone?: (payload: AssistantStreamDonePayload) => void;
+  onError?: (payload: { code: string; message: string }) => void;
+}
+
+export function isMockActionsEnabled(): boolean {
+  return import.meta.env.VITE_ENABLE_MOCK_ACTIONS === 'true';
+}
+
+function shouldRouteToMockActions(messageText: string): boolean {
+  if (!isMockActionsEnabled()) {
+    return false;
+  }
+  const lower = messageText.toLowerCase();
+  return (
+    lower.includes('schedule') ||
+    lower.includes('meeting') ||
+    lower.includes('calendar') ||
+    lower.includes('email') ||
+    lower.includes('draft') ||
+    lower.includes('outreach') ||
+    lower.includes('drive') ||
+    lower.includes('upload')
+  );
+}
+
+/**
+ * Parse a single SSE frame (handles \r\n and \n, event:, and multi-line data: fields).
+ */
+function parseSseFrame(rawFrame: string): { event: string; data: string } | null {
+  const lines = rawFrame.split(/\r?\n/);
+  let eventName = 'message';
+  const dataLines: string[] = [];
+
+  for (const line of lines) {
+    if (!line || line.startsWith(':')) continue;
+    if (line.startsWith('event:')) {
+      eventName = line.slice(6).trim();
+    } else if (line.startsWith('data:')) {
+      dataLines.push(line.slice(5).trimStart());
+    }
+  }
+
+  if (dataLines.length === 0) return null;
+  return { event: eventName, data: dataLines.join('\n') };
+}
+
 export class AssistantService {
   /**
    * Send a chat message to the live backend /api/v1/assistant/chat endpoint.
-   * Seamlessly falls back to MockAssistantService if offline, guest, or executing mock-staged actions.
+   * Mock keyword routing is DISABLED by default (VITE_ENABLE_MOCK_ACTIONS=false).
    */
   public static async sendMessage(
     messageText: string,
     contextChips: ViewportContextChip[] = [],
     conversationId: string = 'default_active_conversation'
   ): Promise<AssistantChatResult> {
-    const lower = messageText.toLowerCase();
-
-    // For actions that stage write intents (strictly mock until Phase 3 Action Vault),
-    // delegate directly to MockAssistantService so Phase 1 UI scenarios continue working seamlessly
-    if (
-      lower.includes('schedule') ||
-      lower.includes('meeting') ||
-      lower.includes('calendar') ||
-      lower.includes('email') ||
-      lower.includes('draft') ||
-      lower.includes('outreach') ||
-      lower.includes('drive') ||
-      lower.includes('upload')
-    ) {
+    if (shouldRouteToMockActions(messageText)) {
       return MockAssistantService.sendMessage(messageText, contextChips.map((c) => c.label).join(', '));
     }
 
@@ -86,11 +135,177 @@ export class AssistantService {
         contextUsed: data.context_used,
       };
     } catch (err) {
-      console.warn('[AssistantService] Live backend call failed; using mock fallback', err);
-      return MockAssistantService.sendMessage(
+      if (isMockActionsEnabled()) {
+        console.warn('[AssistantService] Live backend call failed; using explicit mock demo fallback', err);
+        return MockAssistantService.sendMessage(
+          messageText,
+          contextChips.map((c) => c.label).join(', ')
+        );
+      }
+      throw err;
+    }
+  }
+
+  /**
+   * Stream a chat turn over SSE using fetchWithAuth + ReadableStream (Bearer auth compatible).
+   * Handles split UTF-8 chunks, \r\n vs \n framing, multi-line data:, AbortSignal, and event: error.
+   */
+  public static async sendMessageStream(
+    messageText: string,
+    contextChips: ViewportContextChip[] = [],
+    conversationId: string = 'default_active_conversation',
+    callbacks: AssistantStreamCallbacks = {},
+    signal?: AbortSignal
+  ): Promise<void> {
+    if (shouldRouteToMockActions(messageText)) {
+      const mockRes = await MockAssistantService.sendMessage(
         messageText,
         contextChips.map((c) => c.label).join(', ')
       );
+      if (signal?.aborted) return;
+      if (mockRes.replyText) {
+        callbacks.onToken?.(mockRes.replyText);
+      }
+      callbacks.onDone?.({
+        conversationId,
+        replyText: mockRes.replyText,
+        contextUsed: [],
+        modelUsed: 'mock-demo',
+        mode: 'mock',
+      });
+      return;
+    }
+
+    const response = await fetchWithAuth('/api/v1/assistant/chat/stream', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'text/event-stream',
+      },
+      body: JSON.stringify({
+        conversation_id: conversationId,
+        message: messageText,
+        context_chips: contextChips.map((c) => ({
+          id: c.id,
+          type: c.type,
+          label: c.label,
+          icon: c.icon,
+          data: c.data || {},
+        })),
+        client_timestamp: new Date().toISOString(),
+      }),
+      signal,
+    });
+
+    if (!response.ok) {
+      let detail = `Assistant stream failed with HTTP ${response.status}`;
+      try {
+        const errJson = await response.json();
+        if (errJson?.detail) {
+          detail = typeof errJson.detail === 'string' ? errJson.detail : JSON.stringify(errJson.detail);
+        }
+      } catch {
+        // Non-JSON error body
+      }
+      callbacks.onError?.({ code: `HTTP_${response.status}`, message: detail });
+      throw new Error(detail);
+    }
+
+    if (!response.body) {
+      const errMsg = 'Streaming response body unavailable.';
+      callbacks.onError?.({ code: 'NO_STREAM_BODY', message: errMsg });
+      throw new Error(errMsg);
+    }
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder('utf-8');
+    let buffer = '';
+
+    const handleFrame = (rawFrame: string) => {
+      const parsed = parseSseFrame(rawFrame);
+      if (!parsed) return;
+      let payload: any = null;
+      try {
+        payload = JSON.parse(parsed.data);
+      } catch {
+        return;
+      }
+
+      switch (parsed.event) {
+        case 'status':
+          callbacks.onStatus?.({
+            phase: payload.phase || 'routing',
+            label: payload.label || 'Thinking...',
+          });
+          break;
+        case 'token':
+          if (typeof payload.delta === 'string' && payload.delta.length > 0) {
+            callbacks.onToken?.(payload.delta);
+          }
+          break;
+        case 'tool_call':
+          callbacks.onToolCall?.({
+            toolName: payload.tool_name || 'tool',
+            status: payload.status || 'running',
+            summary: payload.summary,
+          });
+          break;
+        case 'done':
+          callbacks.onDone?.({
+            conversationId: payload.conversation_id || conversationId,
+            messageId: payload.message_id,
+            replyText: payload.reply_text || '',
+            toolCallsExecuted: payload.tool_calls_executed || [],
+            contextUsed: payload.context_used || [],
+            modelUsed: payload.model_used,
+            ttftMs: payload.ttft_ms ?? null,
+            totalMs: payload.total_ms,
+            mode: payload.mode,
+          });
+          break;
+        case 'error':
+          callbacks.onError?.({
+            code: payload.code || 'STREAM_ERROR',
+            message: payload.message || 'The response stream was interrupted.',
+          });
+          break;
+        default:
+          break;
+      }
+    };
+
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+
+        // Split complete frames terminated by \n\n or \r\n\r\n
+        const parts = buffer.split(/\r?\n\r?\n/);
+        buffer = parts.pop() || '';
+        for (const frame of parts) {
+          if (frame.trim()) {
+            handleFrame(frame);
+          }
+        }
+      }
+
+      // Flush remaining UTF-8 bytes and trailing frame
+      buffer += decoder.decode();
+      if (buffer.trim()) {
+        handleFrame(buffer);
+      }
+    } catch (err) {
+      if (signal?.aborted || (err instanceof DOMException && err.name === 'AbortError')) {
+        return;
+      }
+      throw err;
+    } finally {
+      try {
+        reader.releaseLock();
+      } catch {
+        // Already released
+      }
     }
   }
 

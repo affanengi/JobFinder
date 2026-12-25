@@ -26,6 +26,8 @@ import { AddJobModal, CanonicalJobDTO } from '../components/recommendations/AddJ
 import { ThemeDropdown } from '../components/common/ThemeDropdown';
 import { fetchWithAuth } from '../lib/api';
 import { queryClient } from '../lib/queryClient';
+import { markApplicationsSyncDirty } from '../lib/applicationsSyncState';
+import { useRecommendationsQuery } from '../hooks/queries/useJobFinderQueries';
 import { useAuth } from '../context/AuthContext';
 import { useSync } from '../context/SyncContext';
 import { AuthModal } from '../components/auth/AuthModal';
@@ -121,7 +123,12 @@ export const OpportunitiesPage: React.FC<OpportunitiesPageProps> = ({ onCountCha
     title?: string;
     subtitle?: string;
   }>({ isOpen: false });
-  const [opportunities, setOpportunities] = useState<ScoredOpportunityDTO[]>([]);
+  const recsQuery = useRecommendationsQuery(user?.uid);
+  const opportunities: ScoredOpportunityDTO[] = React.useMemo(() => {
+    const raw = Array.isArray(recsQuery.data) ? (recsQuery.data as ScoredOpportunityDTO[]) : [];
+    return raw.map((item) => ({ ...item, status: item.status || 'recommended' }));
+  }, [recsQuery.data]);
+  const isLoading = recsQuery.isLoading && opportunities.length === 0;
   const [activeSubTab, setActiveSubTab] = useState<'recommended' | 'saved' | 'applied' | 'archived'>(initialHash.subtab);
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [searchQuery, setSearchQuery] = useState('');
@@ -129,8 +136,23 @@ export const OpportunitiesPage: React.FC<OpportunitiesPageProps> = ({ onCountCha
   const [selectedCategory, setSelectedCategory] = useState<string>(initialHash.cat);
   const [selectedScoreFilter, setSelectedScoreFilter] = useState<string>('all');
   
-  const [isLoading, setIsLoading] = useState(true);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+
+  const setOpportunities = React.useCallback(
+    (updater: (prev: ScoredOpportunityDTO[]) => ScoredOpportunityDTO[]) => {
+      queryClient.setQueryData<ScoredOpportunityDTO[]>(
+        ['recommendations', user?.uid || 'guest', 'all', 'all'],
+        (prev) => updater(Array.isArray(prev) ? prev : [])
+      );
+    },
+    [user?.uid]
+  );
+
+  useEffect(() => {
+    if (onCountChange && Array.isArray(recsQuery.data)) {
+      onCountChange(opportunities.filter((o) => o.status === 'recommended').length);
+    }
+  }, [onCountChange, opportunities, recsQuery.data]);
   const [isDiscovering, setIsDiscovering] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
@@ -171,36 +193,9 @@ export const OpportunitiesPage: React.FC<OpportunitiesPageProps> = ({ onCountCha
   };
 
   const fetchRecommendations = async () => {
-    setIsLoading(true);
-    try {
-      const data = await queryClient.fetchQuery({
-        queryKey: ['recommendations', user?.uid || 'guest', 'all', 'all'],
-        queryFn: async () => {
-          const res = await fetchWithAuth('/api/v1/recommendations');
-          if (!res.ok) return [];
-          return (await res.json()) as ScoredOpportunityDTO[];
-        },
-        staleTime: 5 * 60 * 1000,
-      });
-
-      const mapped = data.map((item) => ({
-        ...item,
-        status: item.status || 'recommended',
-      }));
-      setOpportunities(mapped);
-      if (onCountChange) {
-        onCountChange(mapped.filter((o) => o.status === 'recommended').length);
-      }
-    } catch (err) {
-      console.error('Failed to load recommended opportunities:', err);
-    } finally {
-      setIsLoading(false);
-    }
+    await queryClient.invalidateQueries({ queryKey: ['recommendations', user?.uid || 'guest'] });
+    await recsQuery.refetch();
   };
-
-  useEffect(() => {
-    fetchRecommendations();
-  }, [user]);
 
   const handleRunDiscovery = async () => {
     if (!user) {
@@ -277,7 +272,9 @@ export const OpportunitiesPage: React.FC<OpportunitiesPageProps> = ({ onCountCha
       }
 
       recordPersistenceSuccess(`Opportunity ${newStatus}`);
-      queryClient.invalidateQueries({ queryKey: ['recommendations'] });
+      markApplicationsSyncDirty(user.uid);
+      queryClient.invalidateQueries({ queryKey: ['recommendations', user.uid] });
+      queryClient.invalidateQueries({ queryKey: ['applications', user.uid] });
       if (newStatus === 'saved') {
         showToast('Saved opportunity to Cloud Firestore!');
       } else if (newStatus === 'archived') {
@@ -456,12 +453,14 @@ export const OpportunitiesPage: React.FC<OpportunitiesPageProps> = ({ onCountCha
       </div>
 
       {/* Company Filter Ribbon */}
-      <CompanyFilterRibbon
-        companies={companyMetrics.companies}
-        selectedCompany={selectedCompany}
-        onSelectCompany={setSelectedCompany}
-        totalCount={companyMetrics.totalCount}
-      />
+      {!isLoading && (
+        <CompanyFilterRibbon
+          companies={companyMetrics.companies}
+          selectedCompany={selectedCompany}
+          onSelectCompany={setSelectedCompany}
+          totalCount={companyMetrics.totalCount}
+        />
+      )}
 
       {/* Unified Filter Toolbar with View Mode Switcher */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-[#161616] p-3 rounded-2xl border border-white/20">

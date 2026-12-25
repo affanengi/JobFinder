@@ -14,7 +14,7 @@ interface ChatMessageItemProps {
   isProcessingAction?: boolean;
 }
 
-export const ChatMessageItem: React.FC<ChatMessageItemProps> = ({
+export const ChatMessageItem: React.FC<ChatMessageItemProps> = React.memo(({
   message,
   onApproveAction,
   onRejectAction,
@@ -84,4 +84,4 @@ export const ChatMessageItem: React.FC<ChatMessageItemProps> = ({
       )}
     </div>
   );
-};
+});

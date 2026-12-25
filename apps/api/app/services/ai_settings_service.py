@@ -429,6 +429,7 @@ class AISettingsService:
                 userId=user_id,
                 costPolicy=CostPolicy.FREE_ONLY,
                 allowPaidFallback=False,
+                allowAssistantCrossProviderFallback=True,
                 primaryProvider=ProviderType.GEMINI,
                 providerPriority=[ProviderType.GEMINI, ProviderType.OPENROUTER, ProviderType.GROQ],
                 taskRouting={},
@@ -442,6 +443,7 @@ class AISettingsService:
             userId=user_id,
             costPolicy=CostPolicy(raw.get("costPolicy", CostPolicy.FREE_ONLY.value)),
             allowPaidFallback=raw.get("allowPaidFallback", False),
+            allowAssistantCrossProviderFallback=raw.get("allowAssistantCrossProviderFallback", True),
             primaryProvider=ProviderType(raw.get("primaryProvider", ProviderType.GEMINI.value)),
             providerPriority=provider_prio,
             taskRouting=raw.get("taskRouting", {}),
@@ -495,6 +497,11 @@ class AISettingsService:
                 request.allowPaidFallback
                 if request.allowPaidFallback is not None
                 else current.allowPaidFallback
+            ),
+            "allowAssistantCrossProviderFallback": (
+                request.allowAssistantCrossProviderFallback
+                if request.allowAssistantCrossProviderFallback is not None
+                else current.allowAssistantCrossProviderFallback
             ),
             "primaryProvider": (
                 request.primaryProvider.value
@@ -601,6 +608,7 @@ class AISettingsService:
             user_id=user_id,
             cost_policy=settings_res.costPolicy,
             allow_paid_fallback=settings_res.allowPaidFallback,
+            allow_assistant_cross_provider_fallback=settings_res.allowAssistantCrossProviderFallback,
             primary_provider=settings_res.primaryProvider,
             provider_priority=settings_res.providerPriority,
             task_routing=clean_task_routing,

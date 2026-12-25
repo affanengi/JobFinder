@@ -5,6 +5,7 @@ import logging
 import uuid
 from datetime import datetime, timezone
 
+import anyio
 from fastapi import APIRouter, Depends, Header, HTTPException, Response, status
 from fastapi.responses import StreamingResponse
 
@@ -47,11 +48,11 @@ async def generate_application_artifacts(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Header X-User-Id does not match authenticated user.",
         )
-    job = job_service.get_job(request.jobId)
+    job = await anyio.to_thread.run_sync(job_service.get_job, request.jobId)
     if not job:
         raise HTTPException(status_code=404, detail=f"Job opportunity '{request.jobId}' not found.")
 
-    profile = profile_service.get_profile(user_id=user_id)
+    profile = await anyio.to_thread.run_sync(profile_service.get_profile, user_id)
     if not profile:
         raise HTTPException(status_code=404, detail="Master Profile not found. Please create your profile first.")
 
@@ -73,7 +74,7 @@ async def generate_application_artifacts(
 
 
 @router.get("/cover-letters", response_model=list[TailoredCoverLetterDTO])
-async def list_cover_letters(
+def list_cover_letters(
     user_id: str = Depends(get_authenticated_user_id),
     x_user_id: str | None = Header(default=None, alias="X-User-Id"),
 ):
@@ -87,7 +88,7 @@ async def list_cover_letters(
 
 
 @router.get("/cover-letters/job/{job_id}", response_model=TailoredCoverLetterDTO | None)
-async def get_cover_letter_for_job(
+def get_cover_letter_for_job(
     job_id: str,
     user_id: str = Depends(get_authenticated_user_id),
     x_user_id: str | None = Header(default=None, alias="X-User-Id"),
@@ -103,7 +104,7 @@ async def get_cover_letter_for_job(
 
 
 @router.put("/cover-letters/{letter_id}", response_model=TailoredCoverLetterDTO)
-async def update_cover_letter(
+def update_cover_letter(
     letter_id: str,
     request: UpdateCoverLetterRequest,
     user_id: str = Depends(get_authenticated_user_id),
@@ -146,7 +147,7 @@ async def update_cover_letter(
 
 
 @router.delete("/cover-letters/{letter_id}")
-async def delete_cover_letter(
+def delete_cover_letter(
     letter_id: str,
     user_id: str = Depends(get_authenticated_user_id),
     x_user_id: str | None = Header(default=None, alias="X-User-Id"),
@@ -173,7 +174,7 @@ async def delete_cover_letter(
 
 
 @router.get("/cover-letters/{letter_id}/pdf")
-async def download_cover_letter_pdf(
+def download_cover_letter_pdf(
     letter_id: str,
     user_id: str = Depends(get_authenticated_user_id),
     x_user_id: str | None = Header(default=None, alias="X-User-Id"),
@@ -209,7 +210,7 @@ async def download_cover_letter_pdf(
 
 
 @router.get("/cover-letters/{letter_id}/tex")
-async def download_cover_letter_latex(
+def download_cover_letter_latex(
     letter_id: str,
     user_id: str = Depends(get_authenticated_user_id),
     x_user_id: str | None = Header(default=None, alias="X-User-Id"),
@@ -245,7 +246,7 @@ async def download_cover_letter_latex(
 
 
 @router.get("/cover-letters/{letter_id}/markdown")
-async def download_cover_letter_markdown(
+def download_cover_letter_markdown(
     letter_id: str,
     user_id: str = Depends(get_authenticated_user_id),
     x_user_id: str | None = Header(default=None, alias="X-User-Id"),
@@ -276,7 +277,7 @@ async def download_cover_letter_markdown(
 
 
 @router.post("/cover-letters/render-pdf-direct")
-async def render_cover_letter_pdf_direct(
+def render_cover_letter_pdf_direct(
     content: CoverLetterContent,
     user_id: str = Depends(get_authenticated_user_id),
 ):

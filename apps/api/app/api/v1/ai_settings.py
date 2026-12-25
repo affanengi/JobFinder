@@ -35,7 +35,7 @@ router = APIRouter(prefix="/ai", tags=["AI Settings & Credentials"])
     summary="List user credentials",
     description="Retrieve all AI provider credentials registered by the authenticated user with masked API keys.",
 )
-async def list_credentials(
+def list_credentials(
     user_id: str = Depends(get_authenticated_user_id),
 ) -> list[CredentialResponse]:
     return ai_settings_service.list_credentials(user_id)
@@ -48,7 +48,7 @@ async def list_credentials(
     summary="Register a new provider credential",
     description="Securely encrypts and stores an API key using AES-256-GCM. Raw key is never stored or returned.",
 )
-async def create_credential(
+def create_credential(
     request: CredentialCreateRequest,
     user_id: str = Depends(get_authenticated_user_id),
 ) -> CredentialResponse:
@@ -61,7 +61,7 @@ async def create_credential(
     summary="Get credential metadata",
     description="Retrieve safe masked metadata for a specific credential owned by the authenticated user.",
 )
-async def get_credential(
+def get_credential(
     credential_id: str,
     user_id: str = Depends(get_authenticated_user_id),
 ) -> CredentialResponse:
@@ -74,7 +74,7 @@ async def get_credential(
     summary="Update credential metadata or replace API key",
     description="Updates credential properties. If a new API key is provided, it is securely re-encrypted.",
 )
-async def update_credential(
+def update_credential(
     credential_id: str,
     request: CredentialUpdateRequest,
     user_id: str = Depends(get_authenticated_user_id),
@@ -88,7 +88,7 @@ async def update_credential(
     summary="Enable or disable a credential",
     description="Toggle the operational state of a credential without deleting it.",
 )
-async def update_credential_status(
+def update_credential_status(
     credential_id: str,
     request: CredentialStatusUpdateRequest,
     user_id: str = Depends(get_authenticated_user_id),
@@ -101,7 +101,7 @@ async def update_credential_status(
     summary="Delete a credential",
     description="Permanently delete a credential record owned by the authenticated user.",
 )
-async def delete_credential(
+def delete_credential(
     credential_id: str,
     user_id: str = Depends(get_authenticated_user_id),
 ) -> dict[str, Any]:
@@ -115,7 +115,7 @@ async def delete_credential(
     summary="Get user AI settings",
     description="Retrieve user AI routing preferences, provider priority, and cost enforcement policies.",
 )
-async def get_settings(
+def get_settings(
     user_id: str = Depends(get_authenticated_user_id),
 ) -> AISettingsResponse:
     return ai_settings_service.get_settings(user_id)
@@ -127,7 +127,7 @@ async def get_settings(
     summary="Update user AI settings",
     description="Update user AI routing preferences, cost policy, and paid fallback permissions.",
 )
-async def update_settings(
+def update_settings(
     request: AISettingsUpdateRequest,
     user_id: str = Depends(get_authenticated_user_id),
 ) -> AISettingsResponse:
@@ -154,7 +154,7 @@ async def probe_credential(
     summary="Get runtime AI health and cooldown diagnostics",
     description="Retrieve per-user runtime health status, active cooldowns, and provider operational states.",
 )
-async def get_health(
+def get_health(
     user_id: str = Depends(get_authenticated_user_id),
 ) -> AIHealthResponse:
     return ai_settings_service.get_health_status(user_id)
@@ -166,7 +166,7 @@ async def get_health(
     summary="List available AI models",
     description="Retrieve the catalog of supported models across all registered provider adapters with capabilities and cost tiers.",
 )
-async def get_models() -> list[ModelCatalogItemDTO]:
+def get_models() -> list[ModelCatalogItemDTO]:
     return ai_settings_service.get_model_catalog()
 
 
@@ -182,7 +182,7 @@ async def get_models() -> list[ModelCatalogItemDTO]:
     summary="Get user AI execution telemetry summary",
     description="Alias for /telemetry retrieving aggregated statistics and recent execution records.",
 )
-async def get_telemetry(
+def get_telemetry(
     limit: int = 50,
     task: str | None = None,
     provider: str | None = None,
@@ -202,7 +202,7 @@ async def get_telemetry(
     summary="Get paginated user AI execution history",
     description="Retrieve paginated execution telemetry for the authenticated user using cursor-based pagination.",
 )
-async def get_telemetry_history(
+def get_telemetry_history(
     limit: int = 20,
     cursor: str | None = None,
     task: str | None = None,

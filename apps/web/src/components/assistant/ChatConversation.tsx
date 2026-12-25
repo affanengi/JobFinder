@@ -6,6 +6,7 @@ import { ChatMessageItem } from './ChatMessageItem';
 interface ChatConversationProps {
   messages: AssistantMessage[];
   isWaiting?: boolean;
+  streamStatus?: string | null;
   onSelectPrompt: (prompt: string) => void;
   onApproveAction: (actionId: string, ticket: string) => void;
   onRejectAction: (actionId: string) => void;
@@ -17,6 +18,7 @@ interface ChatConversationProps {
 export const ChatConversation: React.FC<ChatConversationProps> = ({
   messages,
   isWaiting = false,
+  streamStatus = null,
   onSelectPrompt,
   onApproveAction,
   onRejectAction,
@@ -107,9 +109,9 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
         ))
       )}
 
-      {/* Thinking / Shimmer Wave Indicator */}
+      {/* Thinking / Live Stream Status Pill */}
       {isWaiting && (
-        <div className="flex items-start gap-2 my-2.5">
+        <div className="flex items-start gap-2 my-2.5" data-testid="assistant-stream-status">
           <div className="p-1.5 rounded-lg bg-white/5 border border-white/10">
             <Sparkles className="w-3.5 h-3.5 text-emerald-400 animate-pulse" />
           </div>
@@ -117,7 +119,9 @@ export const ChatConversation: React.FC<ChatConversationProps> = ({
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-bounce" style={{ animationDelay: '0ms' }} />
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-bounce" style={{ animationDelay: '150ms' }} />
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-bounce" style={{ animationDelay: '300ms' }} />
-            <span className="text-[11px] text-neutral-400 ml-2 font-mono">Thinking &amp; analyzing profile...</span>
+            <span className="text-[11px] text-neutral-400 ml-2 font-mono">
+              {streamStatus || 'Thinking & analyzing profile...'}
+            </span>
           </div>
         </div>
       )}

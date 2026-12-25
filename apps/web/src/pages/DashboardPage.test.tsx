@@ -256,7 +256,7 @@ describe('JobFinder Dashboard - Live Command Center', () => {
     renderDashboard();
 
     expect(await screen.findByText('Strongest Recommended Matches')).toBeInTheDocument();
-    expect(screen.getAllByText('AI Fullstack Software Developer').length).toBeGreaterThan(0);
+    expect((await screen.findAllByText('AI Fullstack Software Developer')).length).toBeGreaterThan(0);
     expect(screen.getByText('Cloud & Data Systems Intern')).toBeInTheDocument();
 
     // Clicking Review & Apply calls onNavigateToOpportunities
@@ -271,7 +271,7 @@ describe('JobFinder Dashboard - Live Command Center', () => {
 
     // Recent pipeline activity
     expect(await screen.findByText('Recent Pipeline Activity')).toBeInTheDocument();
-    expect(screen.getByText(/Applied to Aristocrat IT Solutions/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Applied to Aristocrat IT Solutions/i)).toBeInTheDocument();
 
     // Career assets
     expect(screen.getByText('2 Tailored Resumes')).toBeInTheDocument();
@@ -295,7 +295,7 @@ describe('JobFinder Dashboard - Live Command Center', () => {
 
     // Resolves with 0s and friendly empty state
     expect(await screen.findByText('Strongest Recommended Matches')).toBeInTheDocument();
-    expect(screen.getByText('No recommended opportunities match your current filters.')).toBeInTheDocument();
+    expect(await screen.findByText('No recommended opportunities match your current filters.')).toBeInTheDocument();
     expect(screen.getByText('No recent application activity logged yet.')).toBeInTheDocument();
     expect(screen.getByText('0 Tailored Resumes')).toBeInTheDocument();
   });

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   Activity,
   RefreshCw,
@@ -17,8 +17,12 @@ import {
   HelpCircle,
   Sparkles,
 } from 'lucide-react';
-import { fetchWithAuth } from '../lib/api';
 import { queryClient } from '../lib/queryClient';
+import {
+  useAiCredentialsQuery,
+  useAiTelemetrySummaryQuery,
+  useAiTelemetryHistoryQuery,
+} from '../hooks/queries/useJobFinderQueries';
 import { Modal } from '../components/ui/Modal';
 import { useAuth } from '../context/AuthContext';
 import { AuthRequiredEmptyState } from '../components/common/AuthRequiredEmptyState';
@@ -112,14 +116,6 @@ const PROVIDER_OPTIONS = [
 
 export const RecentActivitiesPage: React.FC = () => {
   const { user } = useAuth();
-  const [summary, setSummary] = useState<TelemetrySummary | null>(null);
-  const [credentials, setCredentials] = useState<CredentialMeta[]>([]);
-  const [executions, setExecutions] = useState<ExecutionItem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [tableError, setTableError] = useState<string | null>(null);
-  const [summaryError, setSummaryError] = useState<string | null>(null);
-
   // Filters
   const [selectedTask, setSelectedTask] = useState<string>('');
   const [selectedProvider, setSelectedProvider] = useState<string>('');
@@ -127,16 +123,53 @@ export const RecentActivitiesPage: React.FC = () => {
   // Cursor-based pagination state
   const [pageIndex, setPageIndex] = useState<number>(1);
   const [cursorStack, setCursorStack] = useState<(string | null)[]>([null]);
-  const [nextCursor, setNextCursor] = useState<string | null>(null);
-  const [hasMore, setHasMore] = useState<boolean>(false);
+  const activeCursor = cursorStack[pageIndex - 1] ?? null;
+
+  // Real React Query hooks: instant cached paint, UID-scoped keys, auth-gated
+  const credsQuery = useAiCredentialsQuery(user?.uid);
+  const summaryQuery = useAiTelemetrySummaryQuery(user?.uid, selectedTask, selectedProvider, true, true);
+  const historyQuery = useAiTelemetryHistoryQuery(user?.uid, {
+    limit: 15,
+    cursor: activeCursor,
+    task: selectedTask,
+    provider: selectedProvider,
+  });
+
+  const credentials: CredentialMeta[] = React.useMemo(() => {
+    const data: CredentialApiItem[] = Array.isArray(credsQuery.data) ? credsQuery.data : [];
+    return data.map((c) => ({
+      id: c.credentialId || c.id || 'unknown',
+      friendlyName: c.friendlyName || c.name || 'Unnamed Key',
+      provider: c.provider,
+    }));
+  }, [credsQuery.data]);
+
+  const summary: TelemetrySummary | null = React.useMemo(() => {
+    if (!user || !summaryQuery.data) return null;
+    const raw: any = summaryQuery.data;
+    return raw.summary ?? raw;
+  }, [user, summaryQuery.data]);
+
+  const historyData: any = user ? historyQuery.data : null;
+  const executions: ExecutionItem[] = React.useMemo(
+    () => (Array.isArray(historyData?.items) ? historyData.items : []),
+    [historyData]
+  );
+  const nextCursor: string | null = historyData?.nextCursor ?? historyData?.next_cursor ?? null;
+  const hasMore: boolean = Boolean(historyData?.hasMore ?? historyData?.has_more);
+
+  const loading = Boolean(user) && historyQuery.isLoading && executions.length === 0;
+  const refreshing = Boolean(user) && (historyQuery.isFetching || summaryQuery.isFetching) && !loading;
+  const tableError =
+    historyQuery.error instanceof Error ? historyQuery.error.message : null;
+  const summaryError =
+    summaryQuery.error instanceof Error
+      ? summaryQuery.error.message
+      : null;
 
   // Hop Trace Modal
   const [selectedItemForTrace, setSelectedItemForTrace] = useState<ExecutionItem | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
-
-  // Race condition protection & abort controllers
-  const activeRequestIdRef = useRef<number>(0);
-  const abortControllerRef = useRef<AbortController | null>(null);
 
   // Copy helper
   const handleCopy = (text: string, label: string) => {
@@ -145,154 +178,42 @@ export const RecentActivitiesPage: React.FC = () => {
     setTimeout(() => setCopiedId(null), 2000);
   };
 
-  // Load credentials once to map friendly names (cached via queryClient)
+  // Reset pagination whenever filters change
   useEffect(() => {
-    if (!user) {
-      setCredentials([]);
-      return;
-    }
-    queryClient
-      .fetchQuery({
-        queryKey: ['ai-credentials', user.uid],
-        queryFn: () =>
-          fetchWithAuth('/api/v1/ai/credentials')
-            .then((res) => (res.ok ? res.json() : []))
-            .catch(() => []),
-        staleTime: 15 * 60 * 1000,
-      })
-      .then((data: CredentialApiItem[]) => {
-        if (Array.isArray(data)) {
-          setCredentials(
-            data.map((c) => ({
-              id: c.credentialId || c.id || 'unknown',
-              friendlyName: c.friendlyName || c.name || 'Unnamed Key',
-              provider: c.provider,
-            }))
-          );
-        }
-      })
-      .catch(() => {});
-  }, [user]);
-
-  // Fetch Summary with filter synchronization
-  const fetchSummary = useCallback(
-    async (signal?: AbortSignal, currentReqId?: number) => {
-      if (!user) {
-        setSummary(null);
-        setSummaryError(null);
-        return;
-      }
-      setSummaryError(null);
-      try {
-        const params = new URLSearchParams();
-        if (selectedTask) params.set('task', selectedTask);
-        if (selectedProvider) params.set('provider', selectedProvider);
-
-        const url = `/api/v1/ai/telemetry${params.toString() ? `?${params.toString()}` : ''}`;
-        const res = await fetchWithAuth(url, { signal });
-        if (currentReqId !== undefined && currentReqId !== activeRequestIdRef.current) return;
-
-        if (res.ok) {
-          const data = await res.json();
-          // Safe unboxing of TelemetryResponse.summary
-          setSummary(data.summary ?? data);
-        } else {
-          setSummaryError(`Summary metrics unavailable (HTTP ${res.status})`);
-        }
-      } catch (e: unknown) {
-        if (e instanceof Error && e.name === 'AbortError') return;
-        if (currentReqId !== undefined && currentReqId !== activeRequestIdRef.current) return;
-        setSummaryError('Failed to load activity summary metrics');
-      }
-    },
-    [user, selectedTask, selectedProvider]
-  );
-
-  // Fetch Paginated History
-  const fetchHistory = useCallback(
-    async (cursor: string | null = null, isRefresh = false, signal?: AbortSignal, currentReqId?: number) => {
-      if (!user) {
-        setExecutions([]);
-        setTableError(null);
-        setLoading(false);
-        setRefreshing(false);
-        return;
-      }
-      if (isRefresh) {
-        setRefreshing(true);
-      } else {
-        setLoading(true);
-      }
-      setTableError(null);
-
-      try {
-        const params = new URLSearchParams({ limit: '15' });
-        if (cursor) params.set('cursor', cursor);
-        if (selectedTask) params.set('task', selectedTask);
-        if (selectedProvider) params.set('provider', selectedProvider);
-
-        const res = await fetchWithAuth(`/api/v1/ai/telemetry/history?${params.toString()}`, { signal });
-        if (currentReqId !== undefined && currentReqId !== activeRequestIdRef.current) return;
-
-        if (!res.ok) {
-          throw new Error(`Failed to load AI activity history: HTTP ${res.status}`);
-        }
-
-        const data = await res.json();
-        setExecutions(data.items || []);
-        // Reconcile camelCase and snake_case cursor pagination contracts
-        setNextCursor(data.nextCursor ?? data.next_cursor ?? null);
-        setHasMore(Boolean(data.hasMore ?? data.has_more));
-      } catch (err: unknown) {
-        if (err instanceof Error && err.name === 'AbortError') return;
-        if (currentReqId !== undefined && currentReqId !== activeRequestIdRef.current) return;
-        const msg = err instanceof Error ? err.message : 'Error fetching activity records.';
-        setTableError(msg);
-      } finally {
-        if (currentReqId === undefined || currentReqId === activeRequestIdRef.current) {
-          setLoading(false);
-          setRefreshing(false);
-        }
-      }
-    },
-    [user, selectedTask, selectedProvider]
-  );
-
-  // Synchronous filter change and initial load handling
-  useEffect(() => {
-    // Increment monotonic request counter and abort previous in-flight requests
-    const nextReqId = ++activeRequestIdRef.current;
-    abortControllerRef.current?.abort();
-    const abortCtrl = new AbortController();
-    abortControllerRef.current = abortCtrl;
-
     setPageIndex(1);
     setCursorStack([null]);
+  }, [selectedTask, selectedProvider, user?.uid]);
 
-    fetchSummary(abortCtrl.signal, nextReqId);
-    fetchHistory(null, false, abortCtrl.signal, nextReqId);
+  const fetchSummary = useCallback(async () => {
+    if (!user) return;
+    await summaryQuery.refetch();
+  }, [user, summaryQuery]);
 
-    return () => {
-      abortCtrl.abort();
-    };
-  }, [fetchSummary, fetchHistory, selectedTask, selectedProvider]);
+  const fetchHistory = useCallback(
+    async (_cursor: string | null = null, _isRefresh = false) => {
+      if (!user) return;
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['ai-telemetry-history', user.uid] }),
+        queryClient.invalidateQueries({ queryKey: ['ai-telemetry-summary', user.uid] }),
+      ]);
+      await historyQuery.refetch();
+    },
+    [user, historyQuery]
+  );
 
   // Handle Next Page
   const handleNextPage = () => {
     if (!hasMore || !nextCursor) return;
     setCursorStack((prev) => [...prev, nextCursor]);
     setPageIndex((prev) => prev + 1);
-    fetchHistory(nextCursor);
   };
 
   // Handle Previous Page
   const handlePrevPage = () => {
     if (pageIndex <= 1) return;
     const targetIdx = pageIndex - 2;
-    const prevCursor = cursorStack[targetIdx] ?? null;
     setCursorStack((prev) => prev.slice(0, targetIdx + 1));
     setPageIndex((prev) => prev - 1);
-    fetchHistory(prevCursor);
   };
 
   const getCredentialName = (credId: string) => {
@@ -543,10 +464,8 @@ export const RecentActivitiesPage: React.FC = () => {
             <button
               type="button"
               onClick={() => {
-                const nextReqId = ++activeRequestIdRef.current;
-                fetchSummary(undefined, nextReqId);
-                const currentCursor = cursorStack[pageIndex - 1] ?? null;
-                fetchHistory(currentCursor, true, undefined, nextReqId);
+                fetchSummary();
+                fetchHistory();
               }}
               disabled={refreshing}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-surface-subtle border border-border text-emerald-400 hover:text-emerald-300 transition-colors cursor-pointer disabled:opacity-50"

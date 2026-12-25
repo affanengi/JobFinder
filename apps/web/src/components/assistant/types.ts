@@ -46,6 +46,11 @@ export interface AssistantMessage {
   timestamp: string;
   stagedAction?: StagedActionIntent;
   toolActivity?: ToolActivityItem;
+  statusLabel?: string;
+  modelUsed?: string;
+  ttftMs?: number;
+  totalMs?: number;
+  messageId?: string;
 }
 
 export interface FloatingWindowCoordinates {

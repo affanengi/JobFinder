@@ -1,5 +1,14 @@
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useMemo } from 'react';
 import { queryClient } from '../lib/queryClient';
+import {
+  useProfileQuery,
+  useRecommendationsQuery,
+  useApplicationsQuery,
+  useResumesQuery,
+  useScannerReportsQuery,
+  useAiCredentialsQuery,
+  useAiHealthQuery,
+} from '../hooks/queries/useJobFinderQueries';
 import {
   Sparkles,
   ShieldCheck,
@@ -83,169 +92,94 @@ export function DashboardPage({
   onNavigateToTab,
 }: DashboardPageProps) {
   const { user } = useAuth();
-  const [loading, setLoading] = useState(true);
-  const [profile, setProfile] = useState<ProfileSummary | null>(null);
-  const [recommendations, setRecommendations] = useState<ScoredJob[]>([]);
-  const [applications, setApplications] = useState<ApplicationRecord[]>([]);
-  const [toolkit, setToolkit] = useState<ToolkitStats>({
-    resumesCount: 0,
-    latestScan: null,
-    aiCredentialsCount: 0,
-    aiProvidersCount: 0,
-    aiHealthy: true,
-  });
   const [actionSuccessAppId, setActionSuccessAppId] = useState<string | null>(null);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
 
-  const loadDashboardData = useCallback(async () => {
-    setLoading(true);
-    try {
-      if (!user) {
-        // Guest mode: ONLY fetch public / optional-auth recommendations via queryClient
-        const recsRes = await queryClient.fetchQuery({
-          queryKey: ['recommendations', 'guest', 'all', 'all'],
-          queryFn: () =>
-            fetchWithAuth('/api/v1/recommendations')
-              .then((r) => (r.ok ? r.json() : []))
-              .catch(() => []),
-          staleTime: 5 * 60 * 1000,
-        });
+  // Real React Query hooks: instant cached paint on revisit, strict UID scoping & auth-gating
+  const profileQuery = useProfileQuery(user?.uid);
+  const recsQuery = useRecommendationsQuery(user?.uid);
+  const appsQuery = useApplicationsQuery(user?.uid);
+  const resumesQuery = useResumesQuery(user?.uid);
+  const scansQuery = useScannerReportsQuery(user?.uid);
+  const aiCredsQuery = useAiCredentialsQuery(user?.uid);
+  const aiHealthQuery = useAiHealthQuery(user?.uid);
 
-        setProfile(null);
-        setApplications([]);
-        setToolkit({
-          resumesCount: 0,
-          latestScan: null,
-          aiCredentialsCount: 0,
-          aiProvidersCount: 0,
-          aiHealthy: true,
-        });
+  const recommendations: ScoredJob[] = useMemo(
+    () => (Array.isArray(recsQuery.data) ? recsQuery.data : []),
+    [recsQuery.data]
+  );
+  const applications: ApplicationRecord[] = useMemo(
+    () => (user && Array.isArray(appsQuery.data) ? appsQuery.data : []),
+    [user, appsQuery.data]
+  );
 
-        if (Array.isArray(recsRes)) {
-          setRecommendations(recsRes);
-        } else {
-          setRecommendations([]);
-        }
-        return;
-      }
+  const profile: ProfileSummary | null = useMemo(() => {
+    const profileRes = user ? profileQuery.data : null;
+    if (!profileRes) return null;
+    return {
+      fullName: profileRes.personal?.fullName || profileRes.fullName || 'Candidate',
+      headline: profileRes.headline || profileRes.personal?.headline,
+      skillsCount: Array.isArray(profileRes.skills) ? profileRes.skills.length : 0,
+      experiencesCount: Array.isArray(profileRes.experience) ? profileRes.experience.length : 0,
+      projectsCount: Array.isArray(profileRes.projects) ? profileRes.projects.length : 0,
+    };
+  }, [user, profileQuery.data]);
 
-      // Authenticated mode: fetch profile, recommendations, applications, and toolkit telemetry via queryClient
-      const [
-        profileRes,
-        recsRes,
-        appsRes,
-        resumesRes,
-        scansRes,
-        aiCredsRes,
-        aiHealthRes,
-      ] = await Promise.all([
-        queryClient.fetchQuery({
-          queryKey: ['profile', user.uid],
-          queryFn: () =>
-            fetchWithAuth('/api/v1/profile').then((r) => (r.ok ? r.json() : null)).catch(() => null),
-          staleTime: 10 * 60 * 1000,
-        }),
-        queryClient.fetchQuery({
-          queryKey: ['recommendations', user.uid, 'all', 'all'],
-          queryFn: () =>
-            fetchWithAuth('/api/v1/recommendations').then((r) => (r.ok ? r.json() : [])).catch(() => []),
-          staleTime: 5 * 60 * 1000,
-        }),
-        queryClient.fetchQuery({
-          queryKey: ['applications', user.uid],
-          queryFn: () =>
-            fetchWithAuth('/api/v1/applications').then((r) => (r.ok ? r.json() : [])).catch(() => []),
-          staleTime: 2 * 60 * 1000,
-        }),
-        queryClient.fetchQuery({
-          queryKey: ['resumes', user.uid],
-          queryFn: () =>
-            fetchWithAuth('/api/v1/resumes').then((r) => (r.ok ? r.json() : [])).catch(() => []),
-          staleTime: 10 * 60 * 1000,
-        }),
-        queryClient.fetchQuery({
-          queryKey: ['scanner-reports', user.uid],
-          queryFn: () =>
-            fetchWithAuth('/api/v1/scanner/reports').then((r) => (r.ok ? r.json() : [])).catch(() => []),
-          staleTime: 10 * 60 * 1000,
-        }),
-        queryClient.fetchQuery({
-          queryKey: ['ai-credentials', user.uid],
-          queryFn: () =>
-            fetchWithAuth('/api/v1/ai/credentials').then((r) => (r.ok ? r.json() : [])).catch(() => []),
-          staleTime: 15 * 60 * 1000,
-        }),
-        queryClient.fetchQuery({
-          queryKey: ['ai-health', user.uid],
-          queryFn: () =>
-            fetchWithAuth('/api/v1/ai/health').then((r) => (r.ok ? r.json() : null)).catch(() => null),
-          staleTime: 60 * 1000,
-        }),
-      ]);
-
-      if (profileRes) {
-        setProfile({
-          fullName: profileRes.personal?.fullName || profileRes.fullName || 'Candidate',
-          headline: profileRes.headline || profileRes.personal?.headline,
-          skillsCount: Array.isArray(profileRes.skills) ? profileRes.skills.length : 0,
-          experiencesCount: Array.isArray(profileRes.experience) ? profileRes.experience.length : 0,
-          projectsCount: Array.isArray(profileRes.projects) ? profileRes.projects.length : 0,
-        });
-      }
-
-      if (Array.isArray(recsRes)) {
-        setRecommendations(recsRes);
-      }
-
-      if (Array.isArray(appsRes)) {
-        setApplications(appsRes);
-      }
-
-      const providers = new Set(
-        Array.isArray(aiCredsRes) ? aiCredsRes.map((c: any) => c.provider) : []
-      );
-      const latestScan = Array.isArray(scansRes) && scansRes.length > 0 ? scansRes[0] : null;
-
-      setToolkit({
-        resumesCount: Array.isArray(resumesRes) ? resumesRes.length : 0,
-        latestScan: latestScan
-          ? {
-              name: latestScan.reportName || latestScan.jobTitle || 'ATS Report',
-              score: latestScan.overallScore ?? 0,
-              grade: latestScan.grade || 'A',
-            }
-          : null,
-        aiCredentialsCount: Array.isArray(aiCredsRes) ? aiCredsRes.length : 0,
-        aiProvidersCount: providers.size,
-        aiHealthy: aiHealthRes?.healthyCredentialsCount !== 0,
-      });
-    } catch (e) {
-      console.error('Failed to load dashboard data:', e);
-    } finally {
-      setLoading(false);
-    }
-  }, [user]);
-
-  useEffect(() => {
-    const handleLogout = () => {
-      setProfile(null);
-      setRecommendations([]);
-      setApplications([]);
-      setToolkit({
+  const toolkit: ToolkitStats = useMemo(() => {
+    if (!user) {
+      return {
         resumesCount: 0,
         latestScan: null,
         aiCredentialsCount: 0,
         aiProvidersCount: 0,
-        aiHealthy: false,
-      });
+        aiHealthy: true,
+      };
+    }
+    const aiCredsRes = Array.isArray(aiCredsQuery.data) ? aiCredsQuery.data : [];
+    const resumesRes = Array.isArray(resumesQuery.data) ? resumesQuery.data : [];
+    const scansRes = Array.isArray(scansQuery.data) ? scansQuery.data : [];
+    const aiHealthRes = aiHealthQuery.data;
+    const providers = new Set(aiCredsRes.map((c: any) => c.provider));
+    const latestScan = scansRes.length > 0 ? scansRes[0] : null;
+    return {
+      resumesCount: resumesRes.length,
+      latestScan: latestScan
+        ? {
+            name: latestScan.reportName || latestScan.jobTitle || 'ATS Report',
+            score: latestScan.overallScore ?? 0,
+            grade: latestScan.grade || 'A',
+          }
+        : null,
+      aiCredentialsCount: aiCredsRes.length,
+      aiProvidersCount: providers.size,
+      aiHealthy: aiHealthRes?.healthyCredentialsCount !== 0,
     };
-    window.addEventListener('jobfinder:logout', handleLogout);
-    return () => window.removeEventListener('jobfinder:logout', handleLogout);
-  }, []);
+  }, [user, aiCredsQuery.data, resumesQuery.data, scansQuery.data, aiHealthQuery.data]);
 
-  useEffect(() => {
-    loadDashboardData();
-  }, [loadDashboardData]);
+  const hasAllInitialData = user
+    ? profile !== null && recommendations.length > 0 && applications.length > 0
+    : recommendations.length > 0;
+  const loading = !hasAllInitialData && (
+    user
+      ? recsQuery.isLoading || appsQuery.isLoading || profileQuery.isLoading || resumesQuery.isLoading || scansQuery.isLoading || aiCredsQuery.isLoading || aiHealthQuery.isLoading
+      : recsQuery.isLoading
+  );
+
+  const loadDashboardData = async () => {
+    if (!user) {
+      await recsQuery.refetch();
+      return;
+    }
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['profile', user.uid] }),
+      queryClient.invalidateQueries({ queryKey: ['recommendations', user.uid] }),
+      queryClient.invalidateQueries({ queryKey: ['applications', user.uid] }),
+      queryClient.invalidateQueries({ queryKey: ['resumes', user.uid] }),
+      queryClient.invalidateQueries({ queryKey: ['scanner-reports', user.uid] }),
+      queryClient.invalidateQueries({ queryKey: ['ai-credentials', user.uid] }),
+      queryClient.invalidateQueries({ queryKey: ['ai-health', user.uid] }),
+    ]);
+  };
 
   // Navigate helper
   const navigateTo = (tab: string, param?: string) => {

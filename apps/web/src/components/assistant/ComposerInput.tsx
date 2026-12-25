@@ -1,16 +1,18 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Send, Loader2, Sparkles } from 'lucide-react';
+import { Send, Loader2, Sparkles, Square } from 'lucide-react';
 
 interface ComposerInputProps {
   onSendMessage: (text: string) => void;
   isWaiting?: boolean;
   onSelectPrompt?: (prompt: string) => void;
+  onStop?: () => void;
 }
 
 export const ComposerInput: React.FC<ComposerInputProps> = ({
   onSendMessage,
   isWaiting = false,
   onSelectPrompt,
+  onStop,
 }) => {
   const [text, setText] = useState('');
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -83,6 +85,17 @@ export const ComposerInput: React.FC<ComposerInputProps> = ({
         />
 
         <div className="flex items-center gap-1 shrink-0 pb-0.5">
+          {isWaiting && onStop && (
+            <button
+              type="button"
+              onClick={onStop}
+              className="p-1.5 rounded-lg bg-rose-500/20 text-rose-300 border border-rose-500/30 hover:bg-rose-500/30 transition-all cursor-pointer shadow-sm"
+              title="Stop generating"
+              aria-label="Stop generating"
+            >
+              <Square className="w-3.5 h-3.5 fill-current" />
+            </button>
+          )}
           <button
             type="button"
             onClick={handleSend}

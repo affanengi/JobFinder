@@ -554,7 +554,9 @@ describe('AiApiHubSettings - Forensic Audit & Refinement Suite', () => {
 
     // Initially resume_generation is routed to gemini
     const resumeSelect = screen.getByLabelText(/Preferred provider for Resume Tailoring/i) as HTMLSelectElement
-    expect(resumeSelect.value).toBe('gemini')
+    await waitFor(() => {
+      expect(resumeSelect.value).toBe('gemini')
+    })
 
     // Change to auto (Reset to Auto)
     fireEvent.change(resumeSelect, { target: { value: 'auto' } })

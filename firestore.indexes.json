@@ -1,0 +1,38 @@
+{
+  "indexes": [
+    {
+      "collectionGroup": "ai_telemetry",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "task", "order": "ASCENDING" },
+        { "fieldPath": "timestamp", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "ai_telemetry",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "providerUsed", "order": "ASCENDING" },
+        { "fieldPath": "timestamp", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "ai_telemetry",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "task", "order": "ASCENDING" },
+        { "fieldPath": "providerUsed", "order": "ASCENDING" },
+        { "fieldPath": "timestamp", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "ai_actions",
+      "queryScope": "COLLECTION_GROUP",
+      "fields": [
+        { "fieldPath": "status", "order": "ASCENDING" },
+        { "fieldPath": "lease_expires_at", "order": "ASCENDING" }
+      ]
+    }
+  ],
+  "fieldOverrides": []
+}

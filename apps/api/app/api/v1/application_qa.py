@@ -2,6 +2,7 @@
 
 import logging
 from typing import Optional
+import anyio
 from fastapi import APIRouter, Depends, HTTPException, status
 
 from app.core.auth import get_authenticated_user_id
@@ -32,7 +33,7 @@ async def batch_generate_questions(
     user_id: str = Depends(get_authenticated_user_id),
 ):
     """Generate structured, truth-locked answers for a batch of selected custom questions."""
-    app_record = application_repo.get_by_id(user_id, application_id)
+    app_record = await anyio.to_thread.run_sync(application_repo.get_by_id, user_id, application_id)
     if not app_record:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -123,7 +124,7 @@ async def batch_fill_answers(
     response_model=list[CustomQuestionAnswerDTO],
     status_code=status.HTTP_200_OK,
 )
-async def list_application_questions(
+def list_application_questions(
     application_id: str,
     user_id: str = Depends(get_authenticated_user_id),
 ):
@@ -142,7 +143,7 @@ async def list_application_questions(
     response_model=CustomQuestionAnswerDTO,
     status_code=status.HTTP_200_OK,
 )
-async def update_question_answer(
+def update_question_answer(
     application_id: str,
     qa_id: str,
     request: UpdateQuestionAnswerRequest,
@@ -172,7 +173,7 @@ async def update_question_answer(
     "/{application_id}/qa/{qa_id}",
     status_code=status.HTTP_204_NO_CONTENT,
 )
-async def delete_question_answer(
+def delete_question_answer(
     application_id: str,
     qa_id: str,
     user_id: str = Depends(get_authenticated_user_id),

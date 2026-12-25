@@ -13,6 +13,8 @@ import {
 } from 'lucide-react';
 import { fetchWithAuth } from '../lib/api';
 import { queryClient } from '../lib/queryClient';
+import { useAuth } from '../context/AuthContext';
+import { useCompaniesQuery } from '../hooks/queries/useJobFinderQueries';
 import { 
   CompanySummary, 
   BulkCompanyResearchResponse, 
@@ -47,9 +49,11 @@ export const CompanyDirectoryPage: React.FC<CompanyDirectoryPageProps> = ({
     return '';
   };
 
-  const [companies, setCompanies] = useState<CompanySummary[]>([]);
-  const [loading, setLoading] = useState<boolean>(true);
-  const [error, setError] = useState<string | null>(null);
+  const { user } = useAuth();
+  const companiesQuery = useCompaniesQuery(user?.uid);
+  const companies: CompanySummary[] = Array.isArray(companiesQuery.data) ? companiesQuery.data : [];
+  const loading = companiesQuery.isLoading && companies.length === 0;
+  const error = companiesQuery.error instanceof Error ? companiesQuery.error.message : null;
   const [searchQuery, setSearchQuery] = useState<string>(getInitialSearchQuery);
   const [debouncedQuery, setDebouncedQuery] = useState<string>(getInitialSearchQuery);
 
@@ -93,31 +97,9 @@ export const CompanyDirectoryPage: React.FC<CompanyDirectoryPageProps> = ({
   }, [searchQuery]);
 
   const fetchCompanies = async () => {
-    try {
-      setLoading(true);
-      setError(null);
-      const data = await queryClient.fetchQuery({
-        queryKey: ['companies'],
-        queryFn: async () => {
-          const res = await fetchWithAuth('/api/v1/companies');
-          if (!res.ok) {
-            throw new Error(`Failed to load company directory (${res.status})`);
-          }
-          return (await res.json()) as CompanySummary[];
-        },
-        staleTime: 10 * 60 * 1000,
-      });
-      setCompanies(data);
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Error fetching companies.');
-    } finally {
-      setLoading(false);
-    }
+    await queryClient.invalidateQueries({ queryKey: ['companies', user?.uid || 'guest'] });
+    await companiesQuery.refetch();
   };
-
-  useEffect(() => {
-    fetchCompanies();
-  }, []);
 
   // Check for active job on backend on mount
   useEffect(() => {

@@ -11,6 +11,7 @@ from app.services.profile_service import profile_service
 
 import logging
 from typing import Optional
+import anyio
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from app.core.auth import get_authenticated_user_id
 from app.core.config import settings
@@ -42,7 +43,7 @@ def list_applications(
 
 
 @router.post("", response_model=ApplicationRecordDTO, status_code=status.HTTP_201_CREATED)
-async def create_application(
+def create_application(
     req: CreateApplicationRequest,
     user_id: str = Depends(get_authenticated_user_id),
 ):
@@ -70,7 +71,7 @@ def get_application(
 
 
 @router.post("/approve-package", response_model=ApplicationRecordDTO)
-async def approve_package(
+def approve_package(
     req: ApprovePackageRequest,
     user_id: str = Depends(get_authenticated_user_id),
 ):
@@ -99,7 +100,7 @@ async def approve_package(
 
 
 @router.patch("/{app_id}/status", response_model=ApplicationRecordDTO)
-async def update_status(
+def update_status(
     app_id: str,
     req: UpdateApplicationStatusRequest,
     user_id: str = Depends(get_authenticated_user_id),
@@ -132,7 +133,7 @@ async def update_status(
 
 
 @router.patch("/{app_id}/notes", response_model=ApplicationRecordDTO)
-async def update_notes(
+def update_notes(
     app_id: str,
     req: UpdateApplicationNotesRequest,
     user_id: str = Depends(get_authenticated_user_id),
@@ -148,7 +149,7 @@ async def update_notes(
 
 
 @router.post("/{app_id}/interview", response_model=ApplicationRecordDTO)
-async def add_interview_round(
+def add_interview_round(
     app_id: str,
     req: AddInterviewRoundRequest,
     user_id: str = Depends(get_authenticated_user_id),
@@ -173,7 +174,7 @@ async def add_interview_round(
 
 
 @router.post("/sync-from-saved", response_model=list[ApplicationRecordDTO])
-async def sync_from_saved(
+def sync_from_saved(
     user_id: str = Depends(get_authenticated_user_id),
 ):
     """Idempotently sync saved discovery jobs into active applications."""
@@ -185,7 +186,7 @@ async def sync_from_saved(
 
 
 @router.delete("/{app_id}", response_model=ApplicationRecordDTO)
-async def soft_archive_application(
+def soft_archive_application(
     app_id: str,
     user_id: str = Depends(get_authenticated_user_id),
 ):
@@ -209,7 +210,7 @@ async def start_autofill(
     user_id: str = Depends(get_authenticated_user_id),
 ):
     """Start a local headed desktop browser autofill session for a ready application."""
-    record = application_repo.get_by_id(user_id=user_id, app_id=app_id)
+    record = await anyio.to_thread.run_sync(application_repo.get_by_id, user_id, app_id)
     if not record:
         raise HTTPException(status_code=404, detail=f"Application '{app_id}' not found.")
 
@@ -232,7 +233,7 @@ async def start_autofill(
             detail=f"An active autofill session ({active_session.sessionId}) is already running for this application.",
         )
 
-    profile = profile_service.get_profile(user_id)
+    profile = await anyio.to_thread.run_sync(profile_service.get_profile, user_id)
     try:
         session = await playwright_autofill_engine.start_autofill_session(
             user_id=user_id,
@@ -287,7 +288,7 @@ async def stream_autofill_events(
 
 
 @router.get("/{app_id}/autofill/session", response_model=AutofillSessionDTO)
-async def get_autofill_session(
+def get_autofill_session(
     app_id: str,
     session_id: Optional[str] = None,
     user_id: str = Depends(get_authenticated_user_id),

@@ -1,5 +1,4 @@
-import html2canvas from 'html2canvas';
-import { jsPDF } from 'jspdf';
+// Dynamic imports keep html2canvas + jspdf out of initial page/entry chunks (WS-F.2)
 import {
   AtsScanResult,
   KeywordMatrix,
@@ -1006,6 +1005,12 @@ export async function downloadAtsReportPdf(params: {
   document.body.appendChild(sandbox);
 
   try {
+    const [{ jsPDF }, html2canvasMod] = await Promise.all([
+      import('jspdf'),
+      import('html2canvas'),
+    ]);
+    const html2canvas = html2canvasMod.default;
+
     const pages = buildStructuredA4Pages(report, meta);
     pages.forEach((p) => sandbox.appendChild(p));
 

@@ -1,6 +1,7 @@
 """Base interface definition for AI Provider Adapters."""
 
 from abc import ABC, abstractmethod
+from collections.abc import AsyncIterator
 from typing import TypeVar
 
 from pydantic import BaseModel
@@ -53,6 +54,30 @@ class BaseProviderAdapter(ABC):
         """Generate unstructured text from prompt."""
         pass
 
+    async def generate_text_stream(
+        self,
+        model: str,
+        prompt: str,
+        system_instruction: str | None = None,
+        temperature: float = 0.7,
+        timeout: float = 30.0,
+        **kwargs,
+    ) -> AsyncIterator[str]:
+        """Stream unstructured text deltas from prompt.
+
+        Default fallback yields the full generate_text() result for mock/legacy adapters.
+        """
+        text = await self.generate_text(
+            model=model,
+            prompt=prompt,
+            system_instruction=system_instruction,
+            temperature=temperature,
+            timeout=timeout,
+            **kwargs,
+        )
+        if text:
+            yield text
+
     @abstractmethod
     async def generate_structured(
         self,
@@ -81,3 +106,7 @@ class BaseProviderAdapter(ABC):
     ) -> list[float]:
         """Generate vector embedding for semantic search/matching."""
         pass
+
+    async def aclose(self) -> None:
+        """Close any pooled network clients held by this adapter."""
+        return None

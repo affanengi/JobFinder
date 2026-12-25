@@ -2,6 +2,7 @@
 
 import logging
 
+import anyio
 from fastapi import APIRouter, HTTPException
 
 from fastapi import Depends, Response, status
@@ -52,19 +53,19 @@ router = APIRouter(prefix="/jobs", tags=["Jobs & Ingestion"])
 
 
 @router.get("", response_model=list[CanonicalJob])
-async def list_jobs():
+def list_jobs():
     """List all normalized canonical jobs."""
     return job_service.list_jobs()
 
 
 @router.get("/targets", response_model=list[CompanyBoardTarget])
-async def list_target_companies():
+def list_target_companies():
     """List supported tech companies and their public ATS configurations."""
     return TARGET_COMPANIES
 
 
 @router.get("/{job_id}", response_model=CanonicalJob)
-async def get_job(job_id: str):
+def get_job(job_id: str):
     """Retrieve a single normalized job opportunity by ID."""
     job = job_service.get_job(job_id)
     if not job:
@@ -157,7 +158,7 @@ async def analyze_job_requirements(
     user_id: str = Depends(get_authenticated_user_id),
 ):
     """Analyze a job opportunity into atomic requirements with AI Hub and deterministic fallback."""
-    job = job_service.get_job(job_id)
+    job = await anyio.to_thread.run_sync(job_service.get_job, job_id)
     if not job:
         raise HTTPException(status_code=404, detail=f"Job '{job_id}' not found.")
 
@@ -175,7 +176,7 @@ async def get_job_analysis(
     user_id: str = Depends(get_authenticated_user_id),
 ):
     """Retrieve structured job requirements analysis (reads cache or computes if missing)."""
-    job = job_service.get_job(job_id)
+    job = await anyio.to_thread.run_sync(job_service.get_job, job_id)
     if not job:
         raise HTTPException(status_code=404, detail=f"Job '{job_id}' not found.")
 
@@ -193,7 +194,7 @@ async def get_job_profile_match(
     user_id: str = Depends(get_authenticated_user_id),
 ):
     """Deterministically match canonical profile facts against structured job requirements."""
-    job = job_service.get_job(job_id)
+    job = await anyio.to_thread.run_sync(job_service.get_job, job_id)
     if not job:
         raise HTTPException(status_code=404, detail=f"Job '{job_id}' not found.")
 
@@ -202,7 +203,7 @@ async def get_job_profile_match(
     from app.services.profile_service import profile_service
 
     job_analysis = await job_analysis_service.analyze_job(job=job, user_id=user_id)
-    profile = profile_service.get_profile(user_id=user_id)
+    profile = await anyio.to_thread.run_sync(profile_service.get_profile, user_id)
     return profile_job_matcher.compute_match(profile=profile, job_analysis=job_analysis)
 
 
@@ -212,7 +213,7 @@ async def create_job_application_snapshot(
     user_id: str = Depends(get_authenticated_user_id),
 ):
     """Generate a derived, read-only application snapshot referencing canonical profile facts."""
-    job = job_service.get_job(job_id)
+    job = await anyio.to_thread.run_sync(job_service.get_job, job_id)
     if not job:
         raise HTTPException(status_code=404, detail=f"Job '{job_id}' not found.")
 
@@ -221,7 +222,7 @@ async def create_job_application_snapshot(
     from app.services.profile_service import profile_service
 
     job_analysis = await job_analysis_service.analyze_job(job=job, user_id=user_id)
-    profile = profile_service.get_profile(user_id=user_id)
+    profile = await anyio.to_thread.run_sync(profile_service.get_profile, user_id)
     match_result = profile_job_matcher.compute_match(profile=profile, job_analysis=job_analysis)
     return profile_job_matcher.create_application_snapshot(profile, job_analysis, match_result)
 
@@ -250,7 +251,7 @@ async def research_job_company(
 
 
 @router.get("/{job_id}/intelligence", response_model=CompanyIntelligenceResult)
-async def get_job_company_intelligence(
+def get_job_company_intelligence(
     job_id: str,
     user_id: str = Depends(get_authenticated_user_id),
 ):
@@ -293,7 +294,7 @@ async def discover_job_contacts(
 
 
 @router.get("/{job_id}/contacts")
-async def list_job_contacts(
+def list_job_contacts(
     job_id: str,
     user_id: str = Depends(get_authenticated_user_id),
 ):
@@ -307,7 +308,7 @@ async def list_job_contacts(
 
 
 @router.patch("/{job_id}/contacts/{contact_id}/dismiss")
-async def update_job_contact_dismissal(
+def update_job_contact_dismissal(
     job_id: str,
     contact_id: str,
     request: ContactDismissRequest,
@@ -330,7 +331,7 @@ async def update_job_contact_dismissal(
 
 
 @router.patch("/{job_id}/contacts/{contact_id}/review")
-async def update_job_contact_review(
+def update_job_contact_review(
     job_id: str,
     contact_id: str,
     request: ContactReviewRequest,
@@ -393,7 +394,7 @@ async def generate_job_outreach_draft(
     response_model=OutreachMessage,
     status_code=status.HTTP_200_OK,
 )
-async def save_job_contact_outreach_draft(
+def save_job_contact_outreach_draft(
     job_id: str,
     contact_id: str,
     request: SaveOutreachDraftRequest,
@@ -423,7 +424,7 @@ async def save_job_contact_outreach_draft(
     response_model=OutreachMessage | None,
     status_code=status.HTTP_200_OK,
 )
-async def get_job_contact_outreach(
+def get_job_contact_outreach(
     job_id: str,
     contact_id: str,
     user_id: str = Depends(get_authenticated_user_id),
@@ -443,7 +444,7 @@ async def get_job_contact_outreach(
     response_model=OutreachMessage,
     status_code=status.HTTP_200_OK,
 )
-async def update_job_outreach_draft(
+def update_job_outreach_draft(
     job_id: str,
     outreach_id: str,
     request: SaveOutreachDraftRequest,
@@ -480,7 +481,7 @@ async def update_job_outreach_draft(
     response_model=OutreachMessage,
     status_code=status.HTTP_200_OK,
 )
-async def approve_job_outreach_draft(
+def approve_job_outreach_draft(
     job_id: str,
     outreach_id: str,
     request: ApproveOutreachRequest,
@@ -640,7 +641,7 @@ async def sync_job_outreach_replies(
     response_model=ThreadTimelineResponse,
     status_code=status.HTTP_200_OK,
 )
-async def get_job_outreach_thread_timeline(
+def get_job_outreach_thread_timeline(
     job_id: str,
     outreach_id: str,
     user_id: str = Depends(get_authenticated_user_id),
@@ -666,7 +667,7 @@ async def get_job_outreach_thread_timeline(
     response_model=OutreachReply,
     status_code=status.HTTP_200_OK,
 )
-async def manual_review_job_reply(
+def manual_review_job_reply(
     job_id: str,
     outreach_id: str,
     reply_id: str,
@@ -696,7 +697,7 @@ async def manual_review_job_reply(
     response_model=list[OutreachReply],
     status_code=status.HTTP_200_OK,
 )
-async def list_job_replies(
+def list_job_replies(
     job_id: str,
     user_id: str = Depends(get_authenticated_user_id),
 ):

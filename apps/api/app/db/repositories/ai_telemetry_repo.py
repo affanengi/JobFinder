@@ -1,12 +1,43 @@
 """Cloud Firestore Repository for User AI Execution Telemetry."""
 
+from collections import OrderedDict
+import copy
 import logging
+import threading
+import time
 from typing import Any
+
+from google.cloud.firestore_v1.base_query import FieldFilter
 
 from app.core.config import settings
 from app.db.firebase import get_firestore_client
 
 logger = logging.getLogger("jobFinder.db.ai_telemetry_repo")
+
+# Lightweight list projection fields (excludes large attemptedHops/raw stack payloads)
+_LIST_PROJECTION_FIELDS = [
+    "executionId",
+    "userId",
+    "operationId",
+    "task",
+    "providerUsed",
+    "modelUsed",
+    "credentialIdUsed",
+    "success",
+    "latencyMs",
+    "totalMs",
+    "ttftMs",
+    "promptMode",
+    "fallbackLevel",
+    "hopsCount",
+    "failureCategory",
+    "costTier",
+    "preferenceConfigured",
+    "preferredCredentialId",
+    "preferredRouteSkipped",
+    "preferredRouteSkipReason",
+    "timestamp",
+]
 
 
 class AITelemetryRepository:
@@ -15,10 +46,29 @@ class AITelemetryRepository:
     Strict User Scoping: `users/{userId}/ai_telemetry/{executionId}`
     """
 
-    def __init__(self, in_memory: bool = False):
+    SUMMARY_CACHE_TTL_SECONDS = 15.0
+    MAX_SUMMARY_CACHE_ENTRIES = 500
+    # Balanced fallback scan cap while composite indexes finish building in Firestore
+    FALLBACK_MAX_SCAN = 250
+
+    def __init__(
+        self,
+        in_memory: bool = False,
+        summary_cache_ttl_seconds: float = SUMMARY_CACHE_TTL_SECONDS,
+    ):
         self._in_memory = in_memory
         # Key: (userId, executionId) -> dict[str, Any]
         self._memory_telemetry: dict[tuple[str, str], dict[str, Any]] = {}
+        # Bounded 15s TTL summary cache: (user_id, norm_task, norm_provider) -> (summary, expires_at)
+        self._summary_ttl = summary_cache_ttl_seconds
+        self._summary_lock = threading.Lock()
+        self._summary_cache: OrderedDict[tuple[str, str, str], tuple[dict[str, Any], float]] = OrderedDict()
+
+    def invalidate_summary_cache(self, user_id: str) -> None:
+        """Invalidate all cached telemetry summaries for a user immediately on new write."""
+        with self._summary_lock:
+            for k in [key for key in self._summary_cache if key[0] == user_id]:
+                self._summary_cache.pop(k, None)
 
     def _get_db(self):
         if self._in_memory:
@@ -60,8 +110,9 @@ class AITelemetryRepository:
             )
         }
 
-        # In-memory storage cache
+        # In-memory storage cache & immediate summary cache invalidation
         self._memory_telemetry[(user_id, execution_id)] = sanitized
+        self.invalidate_summary_cache(user_id)
 
         db = self._get_db()
         if db is not None:
@@ -134,7 +185,10 @@ class AITelemetryRepository:
 
                 # If no filters are provided, single-field index on timestamp is used directly
                 if not task_aliases and not provider:
-                    query = coll_ref.order_by("timestamp", direction="DESCENDING")
+                    query = (
+                        coll_ref.order_by("timestamp", direction="DESCENDING")
+                        .select(_LIST_PROJECTION_FIELDS)
+                    )
                     if cursor:
                         query = query.start_after([cursor])
 
@@ -150,19 +204,65 @@ class AITelemetryRepository:
                         "has_more": has_more,
                     }
                 else:
-                    # When task or provider filters are active, combining .where() with .order_by("timestamp", DESC)
-                    # triggers a Firestore FailedPrecondition (requires composite index).
-                    # To guarantee 100% resilience without requiring manual index creation, query timestamp DESC
-                    # and apply memory filtering over scanned records.
-                    query = coll_ref.order_by("timestamp", direction="DESCENDING")
+                    # Prefer server-side filtered + ordered composite index query (WS-D.3).
+                    # If composite indexes are missing or still building, fall back safely to
+                    # light-projected timestamp-DESC scanning (FALLBACK_MAX_SCAN=250).
+                    try:
+                        filtered_q = coll_ref
+                        if task_aliases:
+                            if len(task_aliases) == 1:
+                                filtered_q = filtered_q.where(
+                                    filter=FieldFilter("task", "==", task_aliases[0])
+                                )
+                            else:
+                                filtered_q = filtered_q.where(
+                                    filter=FieldFilter("task", "in", task_aliases[:10])
+                                )
+                        if provider:
+                            filtered_q = filtered_q.where(
+                                filter=FieldFilter("providerUsed", "==", provider.lower())
+                            )
+                        filtered_q = (
+                            filtered_q.order_by("timestamp", direction="DESCENDING")
+                            .select(_LIST_PROJECTION_FIELDS)
+                        )
+                        if cursor:
+                            filtered_q = filtered_q.start_after([cursor])
+
+                        docs = list(filtered_q.limit(limit + 1).stream())
+                        has_more = len(docs) > limit
+                        items_docs = docs[:limit]
+                        items = [d.to_dict() for d in items_docs if d.to_dict()]
+                        next_cursor = items[-1].get("timestamp") if (has_more and items) else None
+                        return {
+                            "items": items,
+                            "next_cursor": next_cursor,
+                            "has_more": has_more,
+                        }
+                    except Exception as idx_err:
+                        err_str = str(idx_err)
+                        if not (
+                            "FailedPrecondition" in type(idx_err).__name__
+                            or "index" in err_str.lower()
+                            or "400" in err_str
+                        ):
+                            raise
+                        logger.info(
+                            f"[AI_TELEMETRY] Composite index unavailable for filtered query ({idx_err.__class__.__name__}); "
+                            f"using light-projected fallback scan (max_scan={self.FALLBACK_MAX_SCAN})."
+                        )
+
+                    query = (
+                        coll_ref.order_by("timestamp", direction="DESCENDING")
+                        .select(_LIST_PROJECTION_FIELDS)
+                    )
                     if cursor:
                         query = query.start_after([cursor])
 
                     matched_items: list[dict[str, Any]] = []
                     has_more = False
-                    max_scan = 500
 
-                    for doc in query.limit(max_scan).stream():
+                    for doc in query.limit(self.FALLBACK_MAX_SCAN).stream():
                         data = doc.to_dict()
                         if not data:
                             continue
@@ -233,6 +333,17 @@ class AITelemetryRepository:
 
         task_aliases = get_task_aliases(task) if task else []
         norm_provider = provider.lower() if provider else None
+        cache_key = (user_id, (task or "").strip().lower(), norm_provider or "")
+
+        now = time.monotonic()
+        with self._summary_lock:
+            cached = self._summary_cache.get(cache_key)
+            if cached is not None:
+                summary_val, expires_at = cached
+                if now < expires_at:
+                    self._summary_cache.move_to_end(cache_key)
+                    return copy.deepcopy(summary_val)
+                self._summary_cache.pop(cache_key, None)
 
         total_requests = 0
         successful_requests = 0
@@ -255,11 +366,11 @@ class AITelemetryRepository:
                 query = coll_ref
                 if task_aliases:
                     if len(task_aliases) == 1:
-                        query = query.where("task", "==", task_aliases[0])
+                        query = query.where(filter=FieldFilter("task", "==", task_aliases[0]))
                     else:
-                        query = query.where("task", "in", task_aliases[:10])
+                        query = query.where(filter=FieldFilter("task", "in", task_aliases[:10]))
                 if norm_provider:
-                    query = query.where("providerUsed", "==", norm_provider)
+                    query = query.where(filter=FieldFilter("providerUsed", "==", norm_provider))
 
                 # Server-side field projection strips heavy prompt/raw output data
                 query = query.select(
@@ -360,7 +471,7 @@ class AITelemetryRepository:
             else 0.0
         )
 
-        return {
+        summary = {
             "totalRequests": total_requests,
             "successfulRequests": successful_requests,
             "failedRequests": failed_requests,
@@ -371,10 +482,18 @@ class AITelemetryRepository:
             "providerDistribution": provider_distribution,
             "taskDistribution": task_distribution,
         }
+        with self._summary_lock:
+            self._summary_cache[cache_key] = (copy.deepcopy(summary), time.monotonic() + self._summary_ttl)
+            self._summary_cache.move_to_end(cache_key)
+            while len(self._summary_cache) > self.MAX_SUMMARY_CACHE_ENTRIES:
+                self._summary_cache.popitem(last=False)
+        return summary
 
     def clear_memory(self) -> None:
-        """Clear in-memory telemetry storage (for testing)."""
+        """Clear in-memory telemetry storage and summary cache (for testing)."""
         self._memory_telemetry.clear()
+        with self._summary_lock:
+            self._summary_cache.clear()
 
 
 ai_telemetry_repo = AITelemetryRepository()

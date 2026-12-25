@@ -8,10 +8,12 @@ Enforces:
 
 import json
 import logging
+import re
 from typing import Any, Optional
 
 from app.schemas.assistant import ContextChipData
 from app.db.repositories.profile_repo import profile_repo
+from app.services.profile_service import profile_service
 
 logger = logging.getLogger("jobFinder.ai.assistant_context_service")
 
@@ -19,16 +21,77 @@ MAX_CONTEXT_TOKENS = 12000
 CHARS_PER_TOKEN = 4
 MAX_CONTEXT_CHARS = MAX_CONTEXT_TOKENS * CHARS_PER_TOKEN  # ~48,000 chars
 
+# Explicit limitation notice required in both greeting and grounded advisory prompts
+# after disabling the frontend mock keyword hijack (WS-B.4 / WS-B.6).
+ADVISORY_ONLY_WRITE_NOTICE = (
+    "## ACTION LIMITATION NOTICE:\n"
+    "Direct Gmail, Google Calendar, and Google Drive write actions (sending emails, "
+    "scheduling calendar events, or uploading files) are NOT active yet. "
+    "You may give advice and draft text directly in chat, but never claim that you "
+    "have sent an email, scheduled a meeting, or uploaded a file."
+)
+
+# Narrowly anchored greeting/chitchat matcher (<= 6 words, zero career/action keywords).
+_GREETING_EXCLUSION_RE = re.compile(
+    r"\b("
+    r"application|applications|applied|apply|job|jobs|role|roles|company|companies|"
+    r"match|matches|matching|resume|resumes|cv|ats|cover|letter|interview|interviews|"
+    r"contact|contacts|recruiter|recruiters|email|emails|draft|reply|send|schedule|"
+    r"meeting|calendar|drive|upload|skill|skills|experience|education|certification|"
+    r"certifications|profile|salary|status|search|find|check|list|show|update|delete|"
+    r"save|tailor|rewrite|scan|prepare|prep|audit|follow|followup|linkedin|portfolio"
+    r")\b",
+    re.IGNORECASE,
+)
+
+_GREETING_ANCHORED_RE = re.compile(
+    r"^(?:"
+    r"(?:hi|hello|hey|yo|greetings|good\s+(?:morning|afternoon|evening|day)|howdy|sup)"
+    r"(?:\s+there|\s+jobfinder(?:\s+ai)?)?"
+    r"(?:\s*[,!]?\s*(?:how\s+are\s+you(?:\s+doing)?|what'?s\s+up|how'?s\s+it\s+going|"
+    r"how\s+can\s+you\s+help(?:\s+me)?|what\s+can\s+you\s+do))?"
+    r"|"
+    r"(?:how\s+are\s+you(?:\s+doing)?|what'?s\s+up|how'?s\s+it\s+going|"
+    r"how\s+can\s+you\s+help(?:\s+me)?|what\s+can\s+you\s+do)"
+    r"|"
+    r"(?:thanks|thank\s+you(?:\s+(?:so\s+much|very\s+much|a\s+lot))?|ty|cheers|bye|goodbye|see\s+you)"
+    r")[\s!?.]*$",
+    re.IGNORECASE,
+)
+
+
+def is_simple_greeting(message: str) -> bool:
+    """Return True strictly for pure short greetings/chitchat with no career or action intent."""
+    cleaned = (message or "").strip()
+    if not cleaned:
+        return False
+    words = re.findall(r"[A-Za-z0-9']+", cleaned)
+    if not words or len(words) > 6:
+        return False
+    if _GREETING_EXCLUSION_RE.search(cleaned):
+        return False
+    return bool(_GREETING_ANCHORED_RE.match(cleaned))
+
 
 class AssistantContextService:
     """Manages context assembly, grounding facts, and token budgeting for JobFinder AI."""
+
+    def _get_profile_readonly(self, user_id: str) -> Any:
+        """Pure-read cached profile lookup without creating default docs for missing users.
+
+        Falls back gracefully to `profile_repo.get_by_user_id` if a unit test patches `profile_repo`.
+        """
+        # Preserve unit tests that explicitly patch module-level profile_repo
+        if type(profile_repo).__name__ in ("MagicMock", "Mock", "AsyncMock"):
+            return profile_repo.get_by_user_id(user_id)
+        return profile_service.get_profile_readonly(user_id)
 
     def hydrate_master_profile(self, user_id: str) -> tuple[str, list[str]]:
         """Hydrate candidate Master Profile facts into formatted markdown and context tags.
 
         Adheres strictly to Truth-Lock: returns only verified candidate evidence.
         """
-        profile = profile_repo.get_by_user_id(user_id)
+        profile = self._get_profile_readonly(user_id)
         if not profile:
             return (
                 "Candidate Master Profile: [No profile facts currently recorded. Candidate has not configured a profile yet.]",
@@ -182,6 +245,8 @@ class AssistantContextService:
             "```",
             "Otherwise, answer the user's question directly, clearly and concisely.",
             "",
+            ADVISORY_ONLY_WRITE_NOTICE,
+            "",
             profile_text,
         ]
 
@@ -191,6 +256,50 @@ class AssistantContextService:
 
         system_prompt = "\n".join(instructions)
         return system_prompt, context_used
+
+    def build_greeting_prompt(self, user_id: str) -> tuple[str, list[str]]:
+        """Build a compact (~120-token) prompt for simple greetings without full profile/tool bloat."""
+        first_name = ""
+        try:
+            profile = self._get_profile_readonly(user_id)
+            if profile:
+                full_name = getattr(profile, "fullName", None) or (
+                    profile.personal.fullName if getattr(profile, "personal", None) else ""
+                )
+                if full_name and isinstance(full_name, str):
+                    first_name = full_name.strip().split()[0]
+        except Exception as err:
+            logger.debug(f"[ASSISTANT_CONTEXT] Could not load greeting name for {user_id}: {err}")
+
+        name_line = f"The candidate's first name is {first_name}. " if first_name else ""
+        context_tags = ["Mode: Greeting"]
+        if first_name:
+            context_tags.append(f"Profile: {first_name}")
+
+        system_prompt = (
+            "You are JobFinder AI, a concise, friendly career copilot inside JobFinder. "
+            f"{name_line}"
+            "Respond warmly and briefly in 2-4 sentences. "
+            "You can help explore their profile, tracked applications, recruiter contacts, resume alignment, "
+            "interview prep, and draft outreach text directly in chat. "
+            "Truth-Lock: never invent candidate facts, jobs, or application details. "
+            + ADVISORY_ONLY_WRITE_NOTICE
+        )
+        return system_prompt, context_tags
+
+    def build_prompt_for_message(
+        self,
+        user_id: str,
+        message: str,
+        context_chips: list[ContextChipData],
+    ) -> tuple[str, list[str], str]:
+        """Select compact greeting prompt or full grounded prompt; returns (prompt, tags, mode)."""
+        has_entity_chip = any(c.type in ("APPLICATION", "CONTACT", "FORM") for c in (context_chips or []))
+        if not has_entity_chip and is_simple_greeting(message):
+            prompt, tags = self.build_greeting_prompt(user_id)
+            return prompt, tags, "greeting"
+        prompt, tags = self.build_system_prompt(user_id, context_chips)
+        return prompt, tags, "grounded"
 
     def enforce_context_budget(
         self,

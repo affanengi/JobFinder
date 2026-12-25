@@ -499,6 +499,36 @@ class ProfileService:
             self._profile_cache[user_id] = (new_profile, now + self._cache_ttl)
         return new_profile
 
+    def get_profile_readonly(self, user_id: str) -> Profile | None:
+        """Pure-read cached profile lookup without creating or persisting default documents.
+
+        Uses the bounded 30s TTL cache under `_cache_lock` (held strictly around dict ops)
+        and returns a deep copy so callers cannot mutate cached Profile instances.
+        """
+        now = time.time()
+        with self._cache_lock:
+            cached = self._profile_cache.get(user_id)
+            if cached:
+                profile_obj, expires_at = cached
+                if now < expires_at:
+                    return profile_obj.model_copy(deep=True)
+                self._profile_cache.pop(user_id, None)
+
+        db_profile = self.repo.get_by_user_id(user_id)
+        if db_profile:
+            self._profiles[user_id] = db_profile
+            with self._cache_lock:
+                if len(self._profile_cache) >= self._max_cache_size:
+                    oldest_key = min(self._profile_cache, key=lambda k: self._profile_cache[k][1])
+                    self._profile_cache.pop(oldest_key, None)
+                self._profile_cache[user_id] = (db_profile, time.time() + self._cache_ttl)
+            return db_profile.model_copy(deep=True)
+
+        existing = self._profiles.get(user_id)
+        if existing is not None:
+            return existing.model_copy(deep=True)
+        return None
+
     def sync_verified_profile(self, user_id: str) -> tuple[Profile, bool]:
         """Explicitly run the idempotent migration/synchronization for the given user profile."""
         profile = self.get_profile(user_id)
@@ -564,6 +594,7 @@ class ProfileService:
         profile.updatedAt = datetime.now(UTC).isoformat()
         self._profiles[user_id] = profile
         self.repo.save(profile)
+        self._invalidate_cache(user_id)
         logger.info(f"Updated autofill profile for user {user_id}.")
         return profile.autofill
 

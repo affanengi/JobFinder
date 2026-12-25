@@ -112,6 +112,7 @@ class UserAIProfile(BaseModel):
     user_id: str
     cost_policy: CostPolicy = CostPolicy.FREE_ONLY
     allow_paid_fallback: bool = False
+    allow_assistant_cross_provider_fallback: bool = True
     primary_provider: ProviderType = ProviderType.GEMINI
     provider_priority: list[ProviderType] = Field(
         default_factory=lambda: [ProviderType.GEMINI, ProviderType.OPENROUTER, ProviderType.GROQ]
@@ -189,6 +190,13 @@ class ExecutionRequest(BaseModel):
     temperature: float = 0.7
     execution_timeout: float = 30.0
     operation_id: str | None = None
+    thinking_budget: int | None = None
+    thinking_level: str | None = None
+    abort_on_auth_error: bool = False
+    prior_hops: list[dict[str, Any]] = Field(default_factory=list)
+    credential_tier: str | None = None
+    fallback_level_override: int | None = None
+    skip_telemetry: bool = False
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 

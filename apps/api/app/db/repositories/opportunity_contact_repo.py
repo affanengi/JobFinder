@@ -4,7 +4,10 @@ Storage Pattern:
 users/{userId}/opportunity_contacts/{contactId}
 """
 
+from collections import OrderedDict
 import logging
+import threading
+import time
 from datetime import UTC, datetime
 from typing import Optional
 
@@ -21,12 +24,23 @@ class OpportunityContactRepository:
 
     COLLECTION = "opportunity_contacts"
     TOMBSTONES_COLLECTION = "contact_tombstones"
+    COUNTS_CACHE_TTL_SECONDS = 30.0
+    MAX_COUNTS_CACHE_USERS = 500
 
-    def __init__(self):
+    def __init__(self, counts_ttl_seconds: float = COUNTS_CACHE_TTL_SECONDS):
         # In-memory fallback and test cache: "{userId}:{contactId}" -> DiscoveredContact
         self._memory_cache: dict[str, DiscoveredContact] = {}
         # Tombstones cache: "{userId}:{companyKey}:{identityKey}" -> bool
         self._tombstones_cache: dict[str, bool] = {}
+        # Bounded 30s TTL cache for batched contact counts per user
+        self._counts_ttl = counts_ttl_seconds
+        self._counts_lock = threading.Lock()
+        self._counts_cache: OrderedDict[str, tuple[dict[str, int], float]] = OrderedDict()
+
+    def invalidate_counts_cache(self, user_id: str) -> None:
+        """Immediately evict cached contact counts for a user."""
+        with self._counts_lock:
+            self._counts_cache.pop(user_id, None)
 
     def _cache_key(self, user_id: str, contact_id: str) -> str:
         return f"{user_id}:{contact_id}"
@@ -41,6 +55,7 @@ class OpportunityContactRepository:
 
         key = self._cache_key(contact.userId, contact.id)
         self._memory_cache[key] = contact
+        self.invalidate_counts_cache(contact.userId)
 
         # If contact is marked deleted, update tombstone cache
         if contact.isDeleted:
@@ -356,6 +371,7 @@ class OpportunityContactRepository:
         """Permanently delete a contact for the authenticated user (legacy)."""
         key = self._cache_key(user_id, contact_id)
         self._memory_cache.pop(key, None)
+        self.invalidate_counts_cache(user_id)
 
         client = get_firestore_client()
         if client:
@@ -370,7 +386,21 @@ class OpportunityContactRepository:
         return True
 
     def get_contact_counts_by_company_and_opp(self, user_id: str) -> dict[str, int]:
-        """Batch load active contact counts grouped by companyKey and opportunityId in a single query."""
+        """Batch load active contact counts grouped by companyKey and opportunityId.
+
+        Uses Firestore `.select(...)` field projection (zero full-doc downloads or Pydantic
+        model validation) and a bounded 30s per-user TTL cache invalidated on writes.
+        """
+        now = time.monotonic()
+        with self._counts_lock:
+            cached = self._counts_cache.get(user_id)
+            if cached is not None:
+                cached_counts, expires_at = cached
+                if now < expires_at:
+                    self._counts_cache.move_to_end(user_id)
+                    return dict(cached_counts)
+                self._counts_cache.pop(user_id, None)
+
         counts: dict[str, int] = {}
         client = get_firestore_client()
         if client:
@@ -380,22 +410,23 @@ class OpportunityContactRepository:
                     .document(user_id)
                     .collection(self.COLLECTION)
                     .where(filter=FieldFilter("isDeleted", "==", False))
+                    .select(["companyKey", "companyName", "opportunityId"])
                     .stream()
                 )
                 for doc in docs:
                     data = doc.to_dict()
-                    if data:
-                        c = DiscoveredContact.model_validate(data)
-                        self._memory_cache[self._cache_key(user_id, c.id)] = c
-                        ck = c.companyKey or normalize_company_key(c.companyName)
-                        if ck:
-                            counts[ck] = counts.get(ck, 0) + 1
-                        if c.opportunityId:
-                            counts[c.opportunityId] = counts.get(c.opportunityId, 0) + 1
+                    if not data:
+                        continue
+                    ck = data.get("companyKey") or normalize_company_key(data.get("companyName") or "")
+                    if ck:
+                        counts[ck] = counts.get(ck, 0) + 1
+                    opp_id = data.get("opportunityId")
+                    if opp_id:
+                        counts[opp_id] = counts.get(opp_id, 0) + 1
             except Exception as e:
                 logger.error(f"Error streaming active contact counts for user={user_id}: {e}")
         else:
-            for contact in self._memory_cache.values():
+            for contact in list(self._memory_cache.values()):
                 if contact.userId == user_id and not contact.isDeleted:
                     ck = contact.companyKey or normalize_company_key(contact.companyName)
                     if ck:
@@ -403,7 +434,13 @@ class OpportunityContactRepository:
                     if contact.opportunityId:
                         counts[contact.opportunityId] = counts.get(contact.opportunityId, 0) + 1
 
-        return counts
+        with self._counts_lock:
+            self._counts_cache[user_id] = (dict(counts), time.monotonic() + self._counts_ttl)
+            self._counts_cache.move_to_end(user_id)
+            while len(self._counts_cache) > self.MAX_COUNTS_CACHE_USERS:
+                self._counts_cache.popitem(last=False)
+
+        return dict(counts)
 
     def list_contacts_for_company_detail(
         self,

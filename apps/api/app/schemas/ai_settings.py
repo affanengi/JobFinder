@@ -81,6 +81,7 @@ class AISettingsUpdateRequest(BaseModel):
 
     costPolicy: CostPolicy | None = None
     allowPaidFallback: bool | None = None
+    allowAssistantCrossProviderFallback: bool | None = None
     primaryProvider: ProviderType | None = None
     providerPriority: list[ProviderType] | None = None
     taskRouting: dict[str, str] | None = None
@@ -92,6 +93,7 @@ class AISettingsResponse(BaseModel):
     userId: str
     costPolicy: CostPolicy
     allowPaidFallback: bool
+    allowAssistantCrossProviderFallback: bool = True
     primaryProvider: ProviderType
     providerPriority: list[ProviderType]
     taskRouting: dict[str, str]

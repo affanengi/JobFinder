@@ -1,5 +1,7 @@
 """OpenRouter Provider Adapter implementing BaseProviderAdapter."""
 
+import asyncio
+from collections.abc import AsyncIterator
 import json
 import logging
 import re
@@ -272,9 +274,34 @@ class OpenRouterAdapter(BaseProviderAdapter):
         self.api_key = api_key or settings.OPENROUTER_API_KEY
         self.base_url = base_url.rstrip("/")
         self._client = http_client
+        self._owns_client = http_client is None
+        self._client_loop: asyncio.AbstractEventLoop | None = None
         self._models: dict[str, ModelDescriptor] = {
             m.model_id: m for m in DEFAULT_OPENROUTER_MODELS
         }
+
+    def _get_http_client(self, custom_client: httpx.AsyncClient | None = None) -> httpx.AsyncClient:
+        """Return injected or lazy pooled httpx.AsyncClient bound safely to the current event loop."""
+        if custom_client is not None:
+            return custom_client
+        if not self._owns_client and self._client is not None:
+            return self._client
+        current_loop = asyncio.get_running_loop()
+        if self._client is None or self._client.is_closed or self._client_loop is not current_loop:
+            self._client = httpx.AsyncClient(
+                limits=httpx.Limits(max_connections=50, max_keepalive_connections=20, keepalive_expiry=30.0),
+                timeout=httpx.Timeout(connect=3.0, read=30.0, write=5.0, pool=3.0),
+            )
+            self._client_loop = current_loop
+            self._owns_client = True
+        return self._client
+
+    async def aclose(self) -> None:
+        """Close owned pooled HTTP client cleanly on shutdown."""
+        if self._owns_client and self._client is not None and not self._client.is_closed:
+            await self._client.aclose()
+        self._client = None
+        self._client_loop = None
 
     @property
     def provider_type(self) -> ProviderType:
@@ -447,20 +474,15 @@ class OpenRouterAdapter(BaseProviderAdapter):
         api_key: str | None = None,
         custom_client: httpx.AsyncClient | None = None,
     ) -> dict[str, Any]:
-        """Send JSON payload to OpenRouter chat completions endpoint."""
+        """Send JSON payload to OpenRouter chat completions endpoint using pooled keep-alive client."""
         url = f"{self.base_url}/chat/completions"
         headers = self._get_headers(api_key)
+        req_timeout = httpx.Timeout(connect=3.0, read=max(1.0, float(timeout)), write=5.0, pool=3.0)
 
-        client = custom_client or self._client
-        if client:
-            resp = await client.post(url, json=payload, headers=headers, timeout=timeout)
-            resp.raise_for_status()
-            return resp.json()
-
-        async with httpx.AsyncClient() as managed_client:
-            resp = await managed_client.post(url, json=payload, headers=headers, timeout=timeout)
-            resp.raise_for_status()
-            return resp.json()
+        client = self._get_http_client(custom_client)
+        resp = await client.post(url, json=payload, headers=headers, timeout=req_timeout)
+        resp.raise_for_status()
+        return resp.json()
 
     async def generate_text(
         self,
@@ -495,6 +517,69 @@ class OpenRouterAdapter(BaseProviderAdapter):
                 return ""
             message = choices[0].get("message", {})
             return message.get("content") or ""
+        except Exception as e:
+            raise self.classify_error(e, model) from e
+
+    async def generate_text_stream(
+        self,
+        model: str,
+        prompt: str,
+        system_instruction: str | None = None,
+        temperature: float = 0.7,
+        timeout: float = 30.0,
+        **kwargs,
+    ) -> AsyncIterator[str]:
+        """Stream text deltas from OpenRouter OpenAI-compatible SSE endpoint."""
+        effective_timeout = max(1.0, float(timeout or 30.0))
+        messages: list[dict[str, str]] = []
+        if system_instruction:
+            messages.append({"role": "system", "content": system_instruction})
+        messages.append({"role": "user", "content": prompt})
+
+        payload = {
+            "model": model,
+            "messages": messages,
+            "temperature": temperature,
+            "stream": True,
+        }
+        url = f"{self.base_url}/chat/completions"
+        headers = self._get_headers(kwargs.get("api_key"))
+        req_timeout = httpx.Timeout(connect=3.0, read=effective_timeout, write=5.0, pool=3.0)
+        client = self._get_http_client(kwargs.get("client"))
+
+        try:
+            async with client.stream("POST", url, json=payload, headers=headers, timeout=req_timeout) as resp:
+                resp.raise_for_status()
+                line_iter = resp.aiter_lines().__aiter__()
+                while True:
+                    try:
+                        raw_line = await asyncio.wait_for(line_iter.__anext__(), timeout=effective_timeout)
+                    except StopAsyncIteration:
+                        break
+                    line = raw_line.strip()
+                    if not line or not line.startswith("data:"):
+                        continue
+                    data_str = line[5:].strip()
+                    if not data_str:
+                        continue
+                    if data_str == "[DONE]":
+                        break
+                    try:
+                        chunk_obj = json.loads(data_str)
+                    except json.JSONDecodeError:
+                        continue
+                    choices = chunk_obj.get("choices") or []
+                    if not choices:
+                        continue
+                    delta = choices[0].get("delta") or {}
+                    content = delta.get("content")
+                    if content:
+                        yield content
+        except (TimeoutError, httpx.TimeoutException) as te:
+            raise AITimeoutError(
+                f"OpenRouter stream timed out for model {model} after {effective_timeout}s: {te}",
+                model=model,
+            ) from te
         except Exception as e:
             raise self.classify_error(e, model) from e
 

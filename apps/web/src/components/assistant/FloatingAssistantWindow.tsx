@@ -7,8 +7,13 @@ import { useViewportContext } from './hooks/useViewportContext';
 import { useAssistantChat } from './hooks/useAssistantChat';
 import { MessageSquare, Trash2, Plus, RefreshCw, X } from 'lucide-react';
 
+type AssistantChatState = Omit<ReturnType<typeof useAssistantChat>, 'streamStatus' | 'stopGeneration'> & {
+  streamStatus?: string | null;
+  stopGeneration?: () => void;
+};
+
 interface FloatingAssistantWindowProps {
-  chatState?: ReturnType<typeof useAssistantChat>;
+  chatState?: AssistantChatState;
 }
 
 function formatConversationDate(isoString: string): string {
@@ -48,6 +53,7 @@ export const FloatingAssistantWindow: React.FC<FloatingAssistantWindowProps> = (
 
   const windowWidth = 440;
   const windowHeight = 600;
+  const { position, updatePosition } = state;
 
   // Window position bounded to viewport
   const clampPosition = useCallback(
@@ -64,14 +70,14 @@ export const FloatingAssistantWindow: React.FC<FloatingAssistantWindowProps> = (
     [windowWidth, windowHeight]
   );
 
-  // Recalculate position on window resize
+  // Recalculate position on window resize (depends only on stable position/updatePosition, not chat state)
   useEffect(() => {
     const handleResize = () => {
-      state.updatePosition(clampPosition(state.position.x, state.position.y));
+      updatePosition(clampPosition(position.x, position.y));
     };
     window.addEventListener('resize', handleResize);
     return () => window.removeEventListener('resize', handleResize);
-  }, [clampPosition, state]);
+  }, [clampPosition, position.x, position.y, updatePosition]);
 
   // Window pointermove and pointerup listeners when dragging
   useEffect(() => {
@@ -84,7 +90,7 @@ export const FloatingAssistantWindow: React.FC<FloatingAssistantWindowProps> = (
       const dx = clientX - dragRef.current.mouseX;
       const dy = clientY - dragRef.current.mouseY;
       const nextPos = clampPosition(dragRef.current.startX + dx, dragRef.current.startY + dy);
-      state.updatePosition(nextPos);
+      updatePosition(nextPos);
     };
 
     const onPointerUp = () => {
@@ -98,7 +104,7 @@ export const FloatingAssistantWindow: React.FC<FloatingAssistantWindowProps> = (
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
     };
-  }, [isDragging, clampPosition, state]);
+  }, [isDragging, clampPosition, updatePosition]);
 
   // Pointer drag start handler for Header Drag Handle
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -277,6 +283,7 @@ export const FloatingAssistantWindow: React.FC<FloatingAssistantWindowProps> = (
           <ChatConversation
             messages={state.messages}
             isWaiting={state.isWaiting}
+            streamStatus={state.streamStatus}
             onSelectPrompt={(prompt) => state.sendMessage(prompt, chips)}
             onApproveAction={state.approveAction}
             onRejectAction={state.rejectAction}
@@ -290,6 +297,7 @@ export const FloatingAssistantWindow: React.FC<FloatingAssistantWindowProps> = (
             onSendMessage={(text) => state.sendMessage(text, chips)}
             isWaiting={state.isWaiting}
             onSelectPrompt={(prompt) => state.sendMessage(prompt, chips)}
+            onStop={state.stopGeneration}
           />
         </>
       )}

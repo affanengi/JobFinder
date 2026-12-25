@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useCallback, useMemo } from "react";
 import { 
   FileText, 
   ShieldCheck, 
@@ -14,6 +14,8 @@ import {
   Gauge
 } from "lucide-react";
 import { fetchWithAuth } from "../lib/api";
+import { queryClient } from "../lib/queryClient";
+import { useResumesQuery, useCoverLettersQuery } from "../hooks/queries/useJobFinderQueries";
 import { useAuth } from "../context/AuthContext";
 import { ResumeStudioModal, TailoredResumeDTO } from "../components/resume/ResumeStudioModal";
 import { TailoredCoverLetterDTO } from "../components/resume/CoverLetterStudioPane";
@@ -31,9 +33,37 @@ export const ResumesPage: React.FC<ResumesPageProps> = ({
 }) => {
   const { user } = useAuth();
   const [activeTab, setActiveTab] = useState<"resumes" | "cover_letters">("resumes");
-  const [resumes, setResumes] = useState<TailoredResumeDTO[]>([]);
-  const [coverLetters, setCoverLetters] = useState<TailoredCoverLetterDTO[]>([]);
-  const [loading, setLoading] = useState(true);
+  const resumesQuery = useResumesQuery(user?.uid);
+  const coverLettersQuery = useCoverLettersQuery(user?.uid);
+  const resumes: TailoredResumeDTO[] = useMemo(
+    () => (user && Array.isArray(resumesQuery.data) ? resumesQuery.data : []),
+    [user, resumesQuery.data]
+  );
+  const coverLetters: TailoredCoverLetterDTO[] = useMemo(
+    () => (user && Array.isArray(coverLettersQuery.data) ? coverLettersQuery.data : []),
+    [user, coverLettersQuery.data]
+  );
+  const loading = Boolean(user) && (resumesQuery.isLoading || coverLettersQuery.isLoading) && resumes.length === 0 && coverLetters.length === 0;
+
+  const setResumes = useCallback(
+    (updater: (prev: TailoredResumeDTO[]) => TailoredResumeDTO[]) => {
+      if (!user?.uid) return;
+      queryClient.setQueryData<TailoredResumeDTO[]>(['resumes', user.uid], (prev) =>
+        updater(Array.isArray(prev) ? prev : [])
+      );
+    },
+    [user?.uid]
+  );
+
+  const setCoverLetters = useCallback(
+    (updater: (prev: TailoredCoverLetterDTO[]) => TailoredCoverLetterDTO[]) => {
+      if (!user?.uid) return;
+      queryClient.setQueryData<TailoredCoverLetterDTO[]>(['cover-letters', user.uid], (prev) =>
+        updater(Array.isArray(prev) ? prev : [])
+      );
+    },
+    [user?.uid]
+  );
 
   // Selected for studio
   const [studioConfig, setStudioConfig] = useState<{
@@ -52,52 +82,13 @@ export const ResumesPage: React.FC<ResumesPageProps> = ({
   // Action loaders
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
 
-  const fetchResumes = async () => {
-    if (!user) return;
-    try {
-      const res = await fetchWithAuth("/api/v1/resumes");
-      if (res.ok) {
-        const data = await res.json();
-        setResumes(Array.isArray(data) ? data : []);
-      }
-    } catch (err: any) {
-      console.error("Error fetching tailored resumes:", err);
-    }
-  };
-
-  const fetchCoverLetters = async () => {
-    if (!user) return;
-    try {
-      const res = await fetchWithAuth("/api/v1/cover-letters");
-      if (res.ok) {
-        const data = await res.json();
-        setCoverLetters(Array.isArray(data) ? data : []);
-      }
-    } catch (err: any) {
-      console.error("Error fetching cover letters:", err);
-    }
-  };
-
   const loadAll = async () => {
-    if (!user) {
-      setResumes([]);
-      setCoverLetters([]);
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    try {
-      await Promise.all([fetchResumes(), fetchCoverLetters()]);
-    } catch (err: any) {
-      console.error("Error loading application artifacts:", err);
-    } finally {
-      setLoading(false);
-    }
+    if (!user) return;
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['resumes', user.uid] }),
+      queryClient.invalidateQueries({ queryKey: ['cover-letters', user.uid] }),
+    ]);
   };
-
-  useEffect(() => {
-    loadAll();
-  }, [user]);
 
   // Resume Actions
   const handleDownloadResumePdf = async (resume: TailoredResumeDTO) => {

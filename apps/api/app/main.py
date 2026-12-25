@@ -4,6 +4,7 @@ import logging
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.ai.hub.orchestrator import ai_orchestrator
 from app.api.v1.router import api_router
 from app.core.config import settings
 from app.services.action_recovery_service import action_recovery_service
@@ -29,12 +30,16 @@ async def lifespan(app: FastAPI):
 
     yield
 
-    # 4. Clean Shutdown: Stop periodic background sweeper task
+    # 4. Clean Shutdown: Stop periodic background sweeper task & close pooled AI HTTP clients
     sweeper_task.cancel()
     try:
         await sweeper_task
     except asyncio.CancelledError:
         pass
+    try:
+        await ai_orchestrator.aclose()
+    except Exception as e:
+        logging.getLogger("jobFinder.main").warning(f"Error closing pooled AI adapter clients: {e}")
 
 app = FastAPI(
     title=settings.PROJECT_NAME,

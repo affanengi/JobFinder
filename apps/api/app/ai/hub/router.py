@@ -155,7 +155,7 @@ TASK_REQUIREMENTS_MAP: dict[AITaskType, TaskRequirements] = {
         task=AITaskType.REPLY_INTENT_CLASSIFICATION,
         required_capabilities={
             ModelCapability.STRUCTURED_OUTPUT,
-            ModelCapability.HIGH_REASONING,
+            ModelCapability.FAST_INFERENCE,
         },
         minimum_context_window=8000,
         schema_required=True,
@@ -164,7 +164,6 @@ TASK_REQUIREMENTS_MAP: dict[AITaskType, TaskRequirements] = {
         task=AITaskType.ASSISTANT_CHAT,
         required_capabilities={
             ModelCapability.LONG_CONTEXT,
-            ModelCapability.HIGH_REASONING,
         },
         minimum_context_window=16000,
         schema_required=False,
@@ -296,6 +295,7 @@ class AIRouter:
                 ]
 
             models = adapter.get_supported_models()
+            allowed_model_ids = request.metadata.get("allowed_model_ids") if request.metadata else None
 
             for cred_idx, (cred_id, scope, cred_cost_tier, cred_key) in enumerate(cred_list):
                 if cred_id in bad_creds:
@@ -304,6 +304,10 @@ class AIRouter:
                 for model_desc in models:
                     # 0. Filter out decommissioned or offline models
                     if not model_desc.is_available:
+                        continue
+
+                    # 0b. Optional phase filter (e.g. Wave 1 fast-tier Flash Lite pass)
+                    if allowed_model_ids is not None and model_desc.model_id not in allowed_model_ids:
                         continue
 
                     # 1. Filter out models in active cooldown for this user/credential

@@ -2,7 +2,8 @@
 
 import logging
 import uuid
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
+from fastapi.responses import StreamingResponse
 
 from app.core.auth import get_authenticated_user_id
 from app.schemas.action_intent import (
@@ -71,6 +72,55 @@ async def chat_turn(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Assistant service error: {str(e)}",
         )
+
+
+@router.post(
+    "/chat/stream",
+    status_code=status.HTTP_200_OK,
+    summary="Stream an Assistant Conversational Turn via SSE",
+    description=(
+        "Processes user messages with Master Profile grounding (or compact greeting fast-path) "
+        "and streams status, token, tool_call, done, and error events over Server-Sent Events."
+    ),
+)
+async def chat_turn_stream(
+    payload: AssistantChatRequest,
+    raw_request: Request,
+    user_id: str = Depends(get_authenticated_user_id),
+) -> StreamingResponse:
+    """Stream a conversational assistant turn.
+
+    Auth (Depends(get_authenticated_user_id)) and request validation (AssistantChatRequest)
+    execute BEFORE StreamingResponse headers flush, returning standard HTTP 401/422 errors.
+    """
+    background_tasks = BackgroundTasks()
+
+    def _schedule_persist(fn, **kwargs) -> None:
+        def _safe_persist() -> None:
+            try:
+                fn(**kwargs)
+            except Exception as err:
+                logger.warning(f"[ASSISTANT_STREAM_PERSIST] Deferred persistence failed: {err}")
+
+        background_tasks.add_task(_safe_persist)
+
+    event_stream = assistant_service.execute_chat_turn_stream(
+        user_id=user_id,
+        request=payload,
+        is_disconnected=raw_request.is_disconnected,
+        on_persist=_schedule_persist,
+    )
+
+    return StreamingResponse(
+        event_stream,
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",
+            "Connection": "keep-alive",
+        },
+        background=background_tasks,
+    )
 
 
 @router.get(

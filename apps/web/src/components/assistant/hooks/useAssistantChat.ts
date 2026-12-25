@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import {
   AssistantMessage,
   ConversationSummary,
@@ -17,7 +17,12 @@ export function useAssistantChat() {
   const [isOpen, setIsOpen] = useState(false);
   const [isMinimized, setIsMinimized] = useState(false);
   const [isWaiting, setIsWaiting] = useState(false);
+  const [streamStatus, setStreamStatus] = useState<string | null>(null);
   const [isProcessingAction, setIsProcessingAction] = useState(false);
+  const streamAbortRef = useRef<AbortController | null>(null);
+  const storageTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const latestMessagesRef = useRef<AssistantMessage[]>([]);
+  const actionExecutingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Active Conversation ID
   const [conversationId, setConversationId] = useState<string>(generateConversationId);
@@ -61,14 +66,51 @@ export function useAssistantChat() {
     }
   }, []);
 
-  // Sync messages to session storage
-  useEffect(() => {
+  // Helper to immediately persist latest messages to sessionStorage
+  const flushMessagesToStorage = useCallback((nextMessages?: AssistantMessage[]) => {
+    if (storageTimerRef.current) {
+      clearTimeout(storageTimerRef.current);
+      storageTimerRef.current = null;
+    }
     try {
-      sessionStorage.setItem(STORAGE_KEY_MESSAGES, JSON.stringify(messages));
+      sessionStorage.setItem(STORAGE_KEY_MESSAGES, JSON.stringify(nextMessages ?? latestMessagesRef.current));
     } catch {
       // Storage unavailable
     }
+  }, []);
+
+  // Debounce messages sync to sessionStorage (300ms) so rapid streaming tokens do not run sync JSON.stringify
+  useEffect(() => {
+    latestMessagesRef.current = messages;
+    if (storageTimerRef.current) {
+      clearTimeout(storageTimerRef.current);
+    }
+    storageTimerRef.current = setTimeout(() => {
+      storageTimerRef.current = null;
+      try {
+        sessionStorage.setItem(STORAGE_KEY_MESSAGES, JSON.stringify(messages));
+      } catch {
+        // Storage unavailable
+      }
+    }, 300);
+    return () => {
+      if (storageTimerRef.current) {
+        clearTimeout(storageTimerRef.current);
+        storageTimerRef.current = null;
+      }
+    };
   }, [messages]);
+
+  // Stop active generation stream cleanly and flush persisted messages
+  const stopGeneration = useCallback(() => {
+    if (streamAbortRef.current) {
+      streamAbortRef.current.abort();
+      streamAbortRef.current = null;
+    }
+    setIsWaiting(false);
+    setStreamStatus(null);
+    flushMessagesToStorage();
+  }, [flushMessagesToStorage]);
 
   // Global Keyboard Shortcut: Cmd+J / Ctrl+J
   useEffect(() => {
@@ -87,7 +129,8 @@ export function useAssistantChat() {
           }
         });
       } else if (e.key === 'Escape' && isOpen && !isMinimized) {
-        // Esc closes assistant
+        // Esc aborts active stream and closes assistant
+        stopGeneration();
         setIsOpen(false);
         setIsMinimized(false);
         setIsHistoryOpen(false);
@@ -102,7 +145,22 @@ export function useAssistantChat() {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, isMinimized]);
+  }, [isOpen, isMinimized, stopGeneration]);
+
+  // Abort any in-flight stream, clear optimistic action timer, and flush storage on unmount
+  useEffect(() => {
+    return () => {
+      if (streamAbortRef.current) {
+        streamAbortRef.current.abort();
+        streamAbortRef.current = null;
+      }
+      if (actionExecutingTimerRef.current) {
+        clearTimeout(actionExecutingTimerRef.current);
+        actionExecutingTimerRef.current = null;
+      }
+      flushMessagesToStorage();
+    };
+  }, [flushMessagesToStorage]);
 
   // Toggle Open/Close
   const toggleOpen = useCallback(() => {
@@ -126,8 +184,9 @@ export function useAssistantChat() {
     setIsOpen(true);
   }, []);
 
-  // Close Window — Resets active conversation to a brand new conversation for next open
+  // Close Window — Aborts active stream & resets active conversation for next open
   const close = useCallback(() => {
+    stopGeneration();
     setIsOpen(false);
     setIsMinimized(false);
     setIsHistoryOpen(false);
@@ -137,7 +196,7 @@ export function useAssistantChat() {
     try {
       sessionStorage.removeItem(STORAGE_KEY_MESSAGES);
     } catch {}
-  }, []);
+  }, [stopGeneration]);
 
   // Clear Messages
   const clearHistory = useCallback(() => {
@@ -233,50 +292,146 @@ export function useAssistantChat() {
     [conversationId, startNewChat]
   );
 
-  // Send User Message
+  // Send User Message via SSE Streaming with AbortController
   const sendMessage = useCallback(
     async (text: string, chips?: ViewportContextChip[] | string) => {
+      // Cancel any previous in-flight stream
+      if (streamAbortRef.current) {
+        streamAbortRef.current.abort();
+      }
+      const abortController = new AbortController();
+      streamAbortRef.current = abortController;
+
+      const timestamp = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
       const userMsg: AssistantMessage = {
         id: `msg_user_${Date.now()}`,
         sender: 'user',
         content: text,
-        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        timestamp,
       };
+      const assistantMsgId = `msg_assistant_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
 
       setMessages((prev) => [...prev, userMsg]);
       setIsWaiting(true);
+      setStreamStatus('Thinking...');
+
+      let assistantCreated = false;
+      let streamErrorReceived = false;
+
+      const upsertAssistant = (updater: (existing: AssistantMessage) => AssistantMessage) => {
+        setMessages((prev) => {
+          const idx = prev.findIndex((m) => m.id === assistantMsgId);
+          if (idx === -1) {
+            assistantCreated = true;
+            const initial: AssistantMessage = {
+              id: assistantMsgId,
+              sender: 'assistant',
+              content: '',
+              timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+            };
+            return [...prev, updater(initial)];
+          }
+          const copy = prev.slice();
+          copy[idx] = updater(copy[idx]);
+          return copy;
+        });
+      };
 
       try {
         const activeChips: ViewportContextChip[] = Array.isArray(chips) ? chips : [];
-        const response = await AssistantService.sendMessage(text, activeChips, conversationId);
-
-        const assistantMsg: AssistantMessage = {
-          id: `msg_assistant_${Date.now()}`,
-          sender: 'assistant',
-          content: response.replyText,
-          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-          stagedAction: response.stagedAction,
-          toolActivity: response.toolActivity,
-        };
-
-        setMessages((prev) => [...prev, assistantMsg]);
-        // Update history cache in background
-        AssistantService.listConversations()
-          .then((list) => setConversations(list))
-          .catch(() => {});
-      } catch {
-        const errorMsg: AssistantMessage = {
-          id: `msg_err_${Date.now()}`,
-          sender: 'assistant',
-          content: '⚠️ Unable to process query. Please check your network and try again.',
-          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        };
-        setMessages((prev) => [...prev, errorMsg]);
+        await AssistantService.sendMessageStream(
+          text,
+          activeChips,
+          conversationId,
+          {
+            onStatus: ({ label }) => {
+              if (!abortController.signal.aborted) {
+                setStreamStatus(label);
+              }
+            },
+            onToken: (delta) => {
+              if (abortController.signal.aborted) return;
+              setStreamStatus('Streaming response...');
+              upsertAssistant((existing) => ({
+                ...existing,
+                content: existing.content + delta,
+              }));
+            },
+            onToolCall: (toolActivity) => {
+              if (abortController.signal.aborted) return;
+              setStreamStatus(
+                toolActivity.status === 'running'
+                  ? `Running ${toolActivity.toolName}...`
+                  : `${toolActivity.toolName}: ${toolActivity.status}`
+              );
+              upsertAssistant((existing) => ({
+                ...existing,
+                toolActivity,
+              }));
+            },
+            onDone: (payload) => {
+              if (abortController.signal.aborted) return;
+              const lastTool =
+                payload.toolCallsExecuted && payload.toolCallsExecuted.length > 0
+                  ? payload.toolCallsExecuted[payload.toolCallsExecuted.length - 1]
+                  : undefined;
+              upsertAssistant((existing) => ({
+                ...existing,
+                content: payload.replyText || existing.content,
+                messageId: payload.messageId,
+                modelUsed: payload.modelUsed,
+                ttftMs: payload.ttftMs ?? undefined,
+                totalMs: payload.totalMs,
+                toolActivity: lastTool
+                  ? {
+                      toolName: lastTool.tool_name,
+                      status: lastTool.status,
+                      summary: lastTool.summary,
+                    }
+                  : existing.toolActivity,
+              }));
+              AssistantService.listConversations()
+                .then((list) => setConversations(list))
+                .catch(() => {});
+              // Flush completed reply immediately so refresh never loses it
+              setTimeout(() => flushMessagesToStorage(), 0);
+            },
+            onError: ({ message }) => {
+              if (abortController.signal.aborted) return;
+              streamErrorReceived = true;
+              upsertAssistant((existing) => ({
+                ...existing,
+                content: existing.content
+                  ? `${existing.content}\n\n⚠️ ${message}`
+                  : `⚠️ ${message}`,
+              }));
+              setTimeout(() => flushMessagesToStorage(), 0);
+            },
+          },
+          abortController.signal
+        );
+      } catch (err) {
+        if (abortController.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) {
+          return;
+        }
+        if (!streamErrorReceived && !assistantCreated) {
+          const errorMsg: AssistantMessage = {
+            id: `msg_err_${Date.now()}`,
+            sender: 'assistant',
+            content: '⚠️ Unable to process query. Please check your network and try again.',
+            timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+          };
+          setMessages((prev) => [...prev, errorMsg]);
+        }
       } finally {
-        setIsWaiting(false);
+        if (streamAbortRef.current === abortController) {
+          streamAbortRef.current = null;
+          setIsWaiting(false);
+          setStreamStatus(null);
+        }
       }
     },
-    [conversationId]
+    [conversationId, flushMessagesToStorage]
   );
 
   // Approve Staged Action
@@ -299,8 +454,12 @@ export function useAssistantChat() {
       })
     );
 
-    // 2. Brief step to EXECUTING
-    setTimeout(() => {
+    // 2. Tracked brief step to EXECUTING (cleared cleanly when action resolves or unmounts)
+    if (actionExecutingTimerRef.current) {
+      clearTimeout(actionExecutingTimerRef.current);
+    }
+    actionExecutingTimerRef.current = setTimeout(() => {
+      actionExecutingTimerRef.current = null;
       setMessages((prev) =>
         prev.map((msg) => {
           if (msg.stagedAction && msg.stagedAction.actionId === actionId) {
@@ -320,6 +479,10 @@ export function useAssistantChat() {
     // 3. Dispatch to Execution Engine
     try {
       const result = await AssistantService.executeAction(actionId, ticket);
+      if (actionExecutingTimerRef.current) {
+        clearTimeout(actionExecutingTimerRef.current);
+        actionExecutingTimerRef.current = null;
+      }
 
       setMessages((prev) =>
         prev.map((msg) => {
@@ -340,6 +503,10 @@ export function useAssistantChat() {
         })
       );
     } catch {
+      if (actionExecutingTimerRef.current) {
+        clearTimeout(actionExecutingTimerRef.current);
+        actionExecutingTimerRef.current = null;
+      }
       setMessages((prev) =>
         prev.map((msg) => {
           if (msg.stagedAction && msg.stagedAction.actionId === actionId) {
@@ -434,6 +601,7 @@ export function useAssistantChat() {
     messages,
     conversationId,
     isWaiting,
+    streamStatus,
     isProcessingAction,
     activeStagedCount,
     isHistoryOpen,
@@ -443,6 +611,7 @@ export function useAssistantChat() {
     minimize,
     restore,
     close,
+    stopGeneration,
     clearHistory,
     startNewChat,
     toggleHistory,
